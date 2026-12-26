@@ -12,6 +12,8 @@ pub fn column(String, Kind, required? : Bool, unique? : Bool) -> Column
 
 pub fn parse_json_table(String) -> JsonTable raise JsonTableError
 
+pub fn preview_integer_roundtrip(Array[String], Array[Array[String]], String, limit? : Int32) -> IntegerRoundtripPreview
+
 pub fn report_json(Report, limit? : Int32) -> String
 
 pub fn validate(Array[String], Array[Array[String]], Array[Column]) -> Array[Diagnostic]
@@ -62,6 +64,22 @@ pub struct IntegerKeyAudit {
   column_index : Int32?
   issues : Array[Diagnostic]
   conflicts : Array[IntegerConflict]
+}
+
+pub struct IntegerRoundtripPreview {
+  audit : IntegerKeyAudit
+  difference_count : Int32
+  differences_truncated : Bool
+  differences : Array[IntegerTextDifference]
+}
+
+pub struct IntegerTextDifference {
+  row : Int32
+  column : String
+  column_index : Int32
+  raw : String
+  value : Int32
+  canonical : String
 }
 
 pub struct JsonTable {

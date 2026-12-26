@@ -2,7 +2,7 @@
 
 ## 本地项目结果
 
-2026-12-26，Windows x64，已有本地工具链，调试构建。加入 JSON 报告后，Wasm 和 JS（Node.js）分别运行同一套 40 项测试，各 40 项通过，0 项失败。对两次 `--verbose` 的输出按测试文件、行号和名称核对，40 条 `ok` 记录完全相同。四个文本示例的输出与各自测试中的字符串逐行比对，报告示例按解析后的 JSON 值比对。复验使用 `--frozen` 禁止依赖同步，全程离线。
+2026-12-26，Windows x64，已有本地工具链，调试构建。加入整数键往返预览后，Wasm 和 JS（Node.js）分别运行同一套 48 项测试，各 48 项通过，0 项失败。对两次 `--verbose` 的输出按测试文件、行号和名称核对，48 条 `ok` 记录完全相同。四个文本示例的输出与各自测试中的字符串逐行比对，报告示例按解析后的 JSON 值比对。复验使用 `--frozen` 禁止依赖同步，全程离线。
 
 | 工具 | 实际版本 |
 | --- | --- |
@@ -23,8 +23,8 @@ pwsh -NoProfile -File .\scripts\check-local.ps1 -Target js
 | Wasm 命令 | JS 命令 | 两个后端各自的结果 |
 | --- | --- | --- |
 | `moon check --frozen --target wasm --deny-warn --no-mbti` | `moon check --frozen --target js --deny-warn --no-mbti` | 严格检查通过 |
-| `moon test --frozen --target wasm` | `moon test --frozen --target js` | `Total tests: 40, passed: 40, failed: 0.` |
-| `moon test --frozen --target wasm --verbose` | `moon test --frozen --target js --verbose` | 35 个库黑盒测试、5 个示例白盒测试逐项显示 `ok` |
+| `moon test --frozen --target wasm` | `moon test --frozen --target js` | `Total tests: 48, passed: 48, failed: 0.` |
+| `moon test --frozen --target wasm --verbose` | `moon test --frozen --target js --verbose` | 43 个库黑盒测试、5 个示例白盒测试逐项显示 `ok` |
 | `moon build --frozen --target wasm` | `moon build --frozen --target js` | 五个示例均生成对应后端产物 |
 | `moon run --frozen --target wasm cmd/quickstart` | `moon run --frozen --target js cmd/quickstart` | [2 行](cmd/quickstart/quickstart_wbtest.mbt)全部匹配 |
 | `moon run --frozen --target wasm cmd/key_audit` | `moon run --frozen --target js cmd/key_audit` | [7 行](cmd/key_audit/key_audit_wbtest.mbt)全部匹配 |
@@ -32,11 +32,28 @@ pwsh -NoProfile -File .\scripts\check-local.ps1 -Target js
 | `moon run --frozen --target wasm cmd/json_report` | `moon run --frozen --target js cmd/json_report` | [1 个 JSON 对象](cmd/json_report/json_report_wbtest.mbt)，与 README 报告一致 |
 | `moon run --frozen --target wasm cmd/demo` | `moon run --frozen --target js cmd/demo` | [8 行](cmd/demo/demo_wbtest.mbt)全部匹配 |
 
+### 整数键往返文本差异
+
+先在 `1232b05` 的原实现上用 Wasm 和 JS 跑单值用例。只有一行 `"06073"` 时，整数键审计有 0 条错误、0 条冲突，版本 1 报告在 `limit=0` 下仍为 `truncated=false`。新增的[只读预览](integer_roundtrip.mbt)对同一输入记录 1 条差异，规范文本为 `"6073"`。这个用例说明了两种检查的区别，未验证真实用户需求。
+
+以下命令更新[公开接口清单](pkg.generated.mbti)并单独复跑[往返测试](integer_roundtrip_test.mbt)，两个后端各 8/8，已计入上表。README 中的单值示例与该文件中的测试代码一致。
+
+```sh
+moon check --frozen --target wasm --deny-warn
+moon test --frozen --target wasm --package local/cellcheck --file integer_roundtrip_test.mbt --verbose
+moon test --frozen --target js --package local/cellcheck --file integer_roundtrip_test.mbt --verbose
+```
+
+- 用明确给出的规范文本核对正负号、前导零、负零、256 个前导零和有符号 32 位整数两端。短行、空串、含空白的文本、非 ASCII 数字、无效符号、溢出及溢出后带非法字符的输入只产生原有诊断。
+- 覆盖空表、绑定失败、物理列号、输入保持原样，以及同一整数下的首次出现、新拼写和原文重复。逐行核对差异位置、整数首次出现的行和原文首次出现的行。
+- 101 个 `"+1"` 产生 101 条差异，默认仅保留前 100 条，完整审计仍含第 101 行的冲突。交叉检查 7 个预览上限和 5 个报告上限，将预览附带的审计与直接审计分别导出为 JSON，解析后的值逐组相等。版本 1 的 `truncated` 只反映报告省略的错误和冲突。未测大表内存占用。
+- 与 `1232b05` 的公开接口清单比对，除新增的 `preview_integer_roundtrip`、`IntegerRoundtripPreview` 和 `IntegerTextDifference` 外，其余声明保持一致。
+
 ### 版本 1 的 JSON 报告
 
 先检查了[原有诊断](api.mbt)和[整数键示例](cmd/key_audit/main.mbt)。MoonBit 调用方可以直接读结构体，但 `describe()` 会省略原值，按分隔符拆分显示文本也无法可靠还原包含换行或竖线的字段。[报告入口](report.mbt)直接使用结构体中的字段，无需重新校验或解析说明文字。
 
-在脚本使用的同一本地环境中，以下命令生成接口并单独复验新增的 [9 个库测试](report_test.mbt)和 [1 个示例测试](cmd/json_report/json_report_wbtest.mbt)。两个后端均为 9/9 和 1/1，已计入上表。
+开发 JSON 报告时，在脚本使用的同一本地环境中运行以下命令，生成接口并单独复验当时新增的 [9 个库测试](report_test.mbt)和 [1 个示例测试](cmd/json_report/json_report_wbtest.mbt)。两个后端均为 9/9 和 1/1，已计入上表。
 
 ```sh
 moon check --frozen --target wasm --deny-warn
@@ -132,7 +149,7 @@ row 5 | qty (#3) | missing_cell | row ends before this column
 
 ### 与上一轮的差别
 
-历史上先有 12 个库测试和 1 个订单测试，加入快速开始后为 14 项。整数键预览新增 6 个库测试和 1 个示例回归，到 `954f79d` 为 21 项。JSON 输入再增加 8 个库测试和 1 个示例回归，到 `273db9d` 为 30 项。JSON 报告增加 9 个库测试和 1 个示例回归，当前共 40 项。浏览器单文件只覆盖最早的 13 项。
+历史上先有 12 个库测试和 1 个订单测试，加入快速开始后为 14 项。整数键预览新增 6 个库测试和 1 个示例回归，到 `954f79d` 为 21 项。JSON 输入再增加 8 个库测试和 1 个示例回归，到 `273db9d` 为 30 项。JSON 报告增加 9 个库测试和 1 个示例回归，到 `1232b05` 为 40 项。整数键往返预览增加 8 个库测试，当前共 48 项。浏览器单文件只覆盖最早的 13 项。
 
 整数键开发期间，选择单个测试文件时最初只指定 `--file` 缺少包名，CLI 返回 2，未运行用例。改用 `moon test --frozen --package local/cellcheck --file integer_key_test.mbt --verbose` 后，6 个整数键库测试均通过。
 
@@ -179,7 +196,7 @@ Windows 压缩包未内置标准库。只读查看[官方安装脚本](https://c
 
 ### 当前单文件的本地复验
 
-整数键开发期间，因共享的单元格检查函数改为返回已解析整数，在根目录执行 `pwsh -NoProfile -File .\scripts\tour.ps1 -Write` 及 `pwsh -NoProfile -File .\scripts\tour.ps1`，均退出 0。开发 JSON 输入和报告时只复跑了不带 `-Write` 的一致性检查，退出 0，13 项、68 处断言同步。生成器只针对基础校验与订单演示，不包含快速开始、整数键预览、JSON 输入或报告。以下为当前单文件摘要。
+整数键开发期间，因共享的单元格检查函数改为返回已解析整数，在根目录执行 `pwsh -NoProfile -File .\scripts\tour.ps1 -Write` 及 `pwsh -NoProfile -File .\scripts\tour.ps1`，均退出 0。开发 JSON 输入、报告和往返预览时只复跑了不带 `-Write` 的一致性检查，退出 0，13 项、68 处断言同步。生成器只针对基础校验与订单演示，不包含快速开始、整数键审计、往返预览、JSON 输入或报告。以下为当前单文件摘要。
 
 ```text
 DDF6A79E04402230369B818501BF1E3C394DD22B72A14266244B9029869B565E  smoke/tour.mbt.txt

@@ -36,6 +36,18 @@ pub fn audit_integer_key(
   rows : Array[Array[String]],
   name : String,
 ) -> IntegerKeyAudit {
+  scan_integer_key(headers, rows, name)
+}
+
+///|
+/// Both entry points share binding, parsing and collision tracking. The
+/// optional observer sees every accepted cell, even the first in a group.
+fn scan_integer_key(
+  headers : Array[String],
+  rows : Array[Array[String]],
+  name : String,
+  on_accepted? : (Int, Int, String, Int) -> Unit,
+) -> IntegerKeyAudit {
   let issues : Array[Diagnostic] = []
   let conflicts : Array[IntegerConflict] = []
   let fields = bind_schema(headers, [column(name, Integer, required=true)], issues)
@@ -51,6 +63,9 @@ pub fn audit_integer_key(
     let parsed = check_cell(field, pos, cell, issues)
     match (cell, parsed) {
       (Some(raw), Some(value)) => {
+        if on_accepted is Some(visit) {
+          visit(pos, field.offset + 1, raw, value)
+        }
         let first_exact_row = first_exact.get(raw)
         match first_integer.get(value) {
           None => { first_integer[value] = (pos, raw) }

@@ -1,6 +1,6 @@
 # Cellcheck · 表格单元格校验
 
-Cellcheck 是一个 MoonBit 表格校验库原型。它从[约定格式的 JSON 文本](json_table.mbt)或已有字符串数组取得表格，按列名校验并返回位置、原值、规则和原因。对准备转成整数的标识符列，还可以[预览转换带来的冲突](integer_key.mbt)。例如 `01` 和 `1` 按原文互异，转成整数后都等于 1。
+Cellcheck 是一个 MoonBit 表格校验库原型。它从[约定格式的 JSON 文本](json_table.mbt)或已有字符串数组取得表格，按列名校验并返回位置、原值、规则和原因。对准备转成整数的标识符列，可以检查[键冲突](integer_key.mbt)和[往返文本差异](integer_roundtrip.mbt)。例如 `01` 和 `1` 转成整数后都等于 1。即使只有一个 `06073`，写回十进制文本时也会变成 `6073`。
 
 调用方可以直接读取 MoonBit 结构体，或把校验结果、整数键审计结果和输入错误导出为[限制明细条数的 JSON 报告](report.mbt)。项目采用 [MIT 许可证](LICENSE)。示例使用合成数据，开发中使用了 AI 辅助。依赖、参考资料和验证边界见[来源说明](SOURCES.md)。
 
@@ -127,6 +127,46 @@ row 9 | id (#1) | overflow | outside signed 32-bit range
 
 只模拟 ASCII 有符号十进制到 32 位整数的转换，`-0`、`+0` 和 `0` 得到同一整数。需要同时查看 `issues` 和 `conflicts`。遇到冲突不代表业务上应当合并，更不能只数不同整数就推断丢失了多少条业务记录。
 
+### 单个编号写回文本后会变吗
+
+`audit_integer_key` 只对某个整数键首次出现之后的有效行记录冲突。如果还关心原文能否保留，直接调用 `preview_integer_roundtrip(headers, rows, name, limit=100)`。返回的 `IntegerRoundtripPreview` 包含完整的原审计结果 `audit`，无需再跑一次审计。下面的例子来自[可运行测试](integer_roundtrip_test.mbt)。
+
+```moonbit
+test "one unique key can change spelling without a collision" {
+  let headers = ["tag", "id"]
+  let rows = [["a", "06073"]]
+  let preview = @cellcheck.preview_integer_roundtrip(headers, rows, "id")
+  assert_eq(preview.audit.issues.length(), 0)
+  assert_eq(preview.audit.conflicts.length(), 0)
+  assert_eq(preview.difference_count, 1)
+  assert_eq(preview.differences_truncated, false)
+  let d = preview.differences[0]
+  assert_eq((d.row, d.column, d.column_index), (1, "id", 2))
+  assert_eq((d.raw, d.value, d.canonical), ("06073", 6073, "6073"))
+  assert_eq(headers, ["tag", "id"])
+  assert_eq(rows, [["a", "06073"]])
+}
+```
+
+每个通过原有整数解析的单元格都与该整数的规范十进制文本比较。规范形式使用 ASCII 数字，只有负数带 `-`，没有前导零。零统一为 `"0"`，包括 `"-0"` 和 `"+000"`。不去除首尾空白，`" 01"` 与 `"01 "` 均报 `integer`。空串、短行、格式错误和溢出只产生原有诊断，无法绑定列时只返回表级诊断。
+
+以下各行在同一列中依次出现，说明两种判断可以独立发生。
+
+| 行 | 原文 | 规范文本 | 有往返差异 | 整数键冲突 |
+| --- | --- | --- | --- | --- |
+| 1 | `06073` | `6073` | 有 | 无，首次出现 |
+| 2 | `6073` | `6073` | 无 | 新冲突，整数首行为 1 |
+| 3 | `06073` | `6073` | 有 | 原有重复，原文首行为 1 |
+| 4 | `+6073` | `6073` | 有 | 新冲突，整数首行为 1 |
+| 5 | `+6073` | `6073` | 有 | 原有重复，原文首行为 4 |
+| 6 | `8` | `8` | 无 | 无，首次出现 |
+
+- **差异明细**　`differences` 按行序记录原文与规范文本不同的每一次出现。每条包含从 1 开始的 `row` 和物理列号 `column_index`、列名 `column`、原文 `raw`、整数 `value` 与规范文本 `canonical`。差异本身不属于错误，预览不会修改或修复输入。
+- **独立上限**　`difference_count` 为全部差异行数。默认最多保留前 100 条明细，`limit` 为非正数时只统计差异。只要有差异明细被省略，`differences_truncated` 就为真。完整的 `audit.issues` 和 `audit.conflicts` 始终保留。预览仍扫描整列，上限不约束总内存或原文长度。
+- **JSON 版本 1 保持不变**　`@cellcheck.report_json(IntegerKey(preview.audit), limit=3)` 仍只在错误和冲突间共享 3 条额度。差异明细及其计数不进入 JSON，也不影响报告的 `truncated`。需要差异的 MoonBit 调用方直接读取预览结果。
+
+这里模拟的是已解码字符串经有符号 32 位整数再写回十进制文本的过程，不涉及 CSV 读取、类型推断或自动修复。示例使用合成数据，尚无真实用户需求证据。
+
 ## 把诊断交给其他程序
 
 `Diagnostic::describe()` 为人阅读而省略了原值，列名和说明也可能含竖线或换行。需要把结果交给其他程序时，调用 `@cellcheck.report_json(report, limit=100)` 得到一个 JSON 对象的紧凑文本。它只编码已有结果，不重新解析表格或运行规则。
@@ -211,11 +251,11 @@ moon run --frozen --target wasm cmd/json_report
 moon run --frozen --target wasm cmd/demo
 ```
 
-[订单示例](cmd/demo/main.mbt)使用 5 行合成数据，另覆盖缺列、短行、必填、溢出、范围和重复来源。库测试覆盖[基础校验](cellcheck_test.mbt)、[整数键审查](integer_key_test.mbt)、[JSON 输入](json_table_test.mbt)和[报告输出](report_test.mbt)。[快速开始](cmd/quickstart/quickstart_wbtest.mbt)、[转换示例](cmd/key_audit/key_audit_wbtest.mbt)、[JSON 输入示例](cmd/json_table/json_table_wbtest.mbt)、[报告示例](cmd/json_report/json_report_wbtest.mbt)和[订单示例](cmd/demo/demo_wbtest.mbt)各有一项回归测试。工具版本、后端、运行结果与单文件验证的区别见[验证记录](VERIFICATION.md)。
+[订单示例](cmd/demo/main.mbt)使用 5 行合成数据，另覆盖缺列、短行、必填、溢出、范围和重复来源。库测试覆盖[基础校验](cellcheck_test.mbt)、[整数键审查](integer_key_test.mbt)、[整数往返差异](integer_roundtrip_test.mbt)、[JSON 输入](json_table_test.mbt)和[报告输出](report_test.mbt)。[快速开始](cmd/quickstart/quickstart_wbtest.mbt)、[转换示例](cmd/key_audit/key_audit_wbtest.mbt)、[JSON 输入示例](cmd/json_table/json_table_wbtest.mbt)、[报告示例](cmd/json_report/json_report_wbtest.mbt)和[订单示例](cmd/demo/demo_wbtest.mbt)各有一项回归测试。工具版本、后端、运行结果与单文件验证的区别见[验证记录](VERIFICATION.md)。
 
 ## 公开接口
 
-[api.mbt](api.mbt) 定义基础校验，[json_table.mbt](json_table.mbt) 定义 JSON 表格输入，[integer_key.mbt](integer_key.mbt) 定义键转换预览，[report.mbt](report.mbt) 定义 JSON 报告。完整签名见编译器生成的[公开接口清单](pkg.generated.mbti)。这里的“原文”指解析器交付的单元格字符串，无法还原文件中的引号、转义或物理行号。
+[api.mbt](api.mbt) 定义基础校验，[json_table.mbt](json_table.mbt) 定义 JSON 表格输入，[integer_key.mbt](integer_key.mbt) 定义整数键审计，[integer_roundtrip.mbt](integer_roundtrip.mbt) 定义往返预览，[report.mbt](report.mbt) 定义 JSON 报告。完整签名见编译器生成的[公开接口清单](pkg.generated.mbti)。这里的“原文”指解析器交付的单元格字符串，无法还原文件中的引号、转义或物理行号。
 
 - `column(name, kind, required=false, unique=false) -> Column` 为一个列名指定一种 `Kind`，另可要求非空和唯一。
 - `validate(headers, rows, schema) -> Array[Diagnostic]` 接收 `Array[String]`、`Array[Array[String]]` 和 `Array[Column]`。空结果表示所声明的检查没有发现问题。调用不修改输入。
@@ -249,8 +289,8 @@ moon run --frozen --target wasm cmd/demo
 
 - **输入** 仅支持已有字符串数组和上述 JSON 文本格式。没有 JSONL、对象行、JSON 规则配置、CSV 读写、文件或标准输入命令行入口。示例中的行号不能直接当作源文件行号。
 - **规则** 仅检查已声明的列，不能用来保证整张表列数一致。没有类型推断、浮点或日期校验、跨列关系、自动修复和缺失值填补。
-- **规模** JSON 入口先把整段文本解析为内存中的 JSON 值，再构造表格。所有输入行、诊断和去重键驻留内存，报告的 `limit` 仅在导出时生效。未实现流式处理，也未设置输入大小或校验错误条数上限。[整数解析](decimal.mbt)逐字符扫描，枚举逐项查找。没有大表性能基准。
-- **验证范围** Windows x64 上的 Wasm 和 JS（Node.js）调试构建均通过同一套 40 项测试，包括 35 项库测试和 5 项示例回归。早期浏览器单文件结果仅覆盖基础规则和订单示例。未验证浏览器集成、原生后端、发布构建或真实业务数据。
+- **规模** JSON 入口先把整段文本解析为内存中的 JSON 值，再构造表格。所有输入行、诊断和去重键驻留内存，往返预览和 JSON 报告的 `limit` 分别限制预览保留的差异条数和报告导出的错误与冲突总条数。未实现流式处理，也未设置输入大小或校验错误条数上限。[整数解析](decimal.mbt)逐字符扫描，枚举逐项查找。没有大表性能基准。
+- **验证范围** Windows x64 上的 Wasm 和 JS（Node.js）调试构建均通过同一套 48 项测试，包括 43 项库测试和 5 项示例回归。早期浏览器单文件结果仅覆盖基础规则和订单示例。未验证浏览器集成、原生后端、发布构建或真实业务数据。
 
 ## 来源与许可
 
