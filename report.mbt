@@ -8,6 +8,10 @@ pub(all) enum Report {
 
 ///|
 /// Export one version 1 JSON document, including unredacted source values.
+/// Pass an audit with both arrays in their original order. The merge neither
+/// sorts nor validates them. An empty array can have a nonzero total when
+/// the other category uses the budget. A conflict may expose an earlier
+/// cell's first_raw even if that cell has no detail of its own.
 /// limit bounds the total number of detail records, not the size of strings
 /// or the cost of validation. Nonpositive limits keep only counts and metadata.
 /// InputError always describes a single failed parse and has no detail arrays.

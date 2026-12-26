@@ -89,7 +89,7 @@ test "a validation limit selects records in rule order without changing the sour
 }
 
 ///|
-test "the default includes only the first 100 details, never the omitted value" {
+test "the default omits a value found only in the 101st validation detail" {
   let rows = Array::make(100, ["x"])
   rows.push(["omitted"])
   let issues = @cellcheck.validate(["n"], rows, [@cellcheck.column("n", Integer)])
@@ -159,6 +159,34 @@ test "one audit budget covers both arrays in row order, including either tail" {
     assert_eq(audit.issues.map(d => d.row), issue_rows.map(r => Some(r)))
     assert_eq(audit.conflicts.map(c => c.row), conflict_rows)
   }
+}
+
+///|
+test "an empty audit detail array can hide a nonzero count, and limits do not redact" {
+  let audit = @cellcheck.audit_integer_key(
+    ["external_id"], [["06073"], ["6073"], ["private-note"]], "external_id",
+  )
+  let first = read_report(@cellcheck.report_json(IntegerKey(audit), limit=1))
+  assert_true(first is {
+    "issue_count": 1, "conflict_count": 1, "truncated": True,
+    "issues": [],
+    "conflicts": [{
+      "row": 2, "raw": "6073", "first_row": 1, "first_raw": "06073", ..
+    }], ..
+  })
+  let summary = read_report(@cellcheck.report_json(IntegerKey(audit), limit=0))
+  assert_true(summary is {
+    "column": "external_id", "issue_count": 1, "conflict_count": 1,
+    "issues": [], "conflicts": [], "truncated": True, ..
+  })
+  let other = @cellcheck.audit_integer_key(
+    ["id"], [["private-note"], ["06073"], ["6073"]], "id",
+  )
+  let issue = read_report(@cellcheck.report_json(IntegerKey(other), limit=1))
+  assert_true(issue is {
+    "issue_count": 1, "conflict_count": 1, "truncated": True,
+    "issues": [{ "row": 1, "actual": "private-note", .. }], "conflicts": [], ..
+  })
 }
 
 ///|

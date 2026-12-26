@@ -18,7 +18,7 @@ Cellcheck 使用 AI 辅助编写 MoonBit 代码、测试、示例、PowerShell �
 | --- | --- |
 | MoonBit 标准库 | [根包配置](moon.pkg)显式导入 `moonbitlang/core/json`。[公开接口](pkg.generated.mbti)中 `JsonTableError` 派生的 `Debug` 引用 `moonbitlang/core/debug`。其他基础类型和常用操作使用标准库预置接口 |
 | 验证使用的标准库版本 | [moonbitlang/core 0.1.20261223+59b6157b9](https://mooncakes.io/docs/moonbitlang/core@0.1.20261223+59b6157b9)。标准库归档中的 `moon.mod` 标注 Apache-2.0，归档另含 `LICENSE` 和 `NOTICE`。开发时查阅了 `json/pkg.generated.mbti`、`json/parse.mbt`、`json/types.mbt` 等文件，核对重复键、转义和解析错误行为 |
-| 构建与运行工具 | 使用 [MoonBit Windows 工具链](https://www.moonbitlang.com/download/)。[本地检查脚本](scripts/check-local.ps1)使用 PowerShell 7，JS 运行需要 Node.js。工具版本、归档来源和校验值见[验证记录](VERIFICATION.md) |
+| 构建与运行工具 | 使用 [MoonBit Windows 工具链](https://www.moonbitlang.com/download/)。[本地检查脚本](scripts/check-local.ps1)使用 PowerShell 7，[JSON 样例检查](scripts/report-example.ps1)使用运行时已有的 `System.Text.Json`，JS 运行需要 Node.js。工具版本、归档来源和校验值见[验证记录](VERIFICATION.md) |
 
 贡献者有权授权的项目内容采用 [MIT 许可证](LICENSE)，署名为 `Copyright (c) 2026 Cellcheck contributors`。本仓库不随附工具链、标准库源码、第三方包、编译后的程序或构建缓存。项目许可不改变外部软件、参考文档和其他作者作品的权利归属或许可。若另行分发包含标准库或其他组件的构建产物，需单独核对所含组件的许可和声明。
 
@@ -53,4 +53,4 @@ Cellcheck 使用 AI 辅助编写 MoonBit 代码、测试、示例、PowerShell �
 
 [整数键测试](integer_key_test.mbt)在同一组编号上对比 Cellcheck 自身的两种检查。`"01"`、`"1"`、`"01"` 按原文只有第 3 行重复，转为有符号 32 位整数后第 2 行也与第 1 行冲突。[JSON 测试](json_table_test.mbt)还核对了输入中的类型和转义处理。没有做跨文件漂移分析、竞品性能比较或独创性鉴定。
 
-[本地验证记录](VERIFICATION.md)覆盖 Windows x64 下的 Wasm 与 JS（Node.js）调试构建，各运行同一套 48 项测试。[往返测试](integer_roundtrip_test.mbt)分别核对文本差异和键冲突，以及预览上限与 JSON 报告上限的独立性。[报告测试](report_test.mbt)将输出解析为 JSON 值，检查类型、位置、转义、冲突来源和截断边界。早期在[官方语言之旅](https://tour.moonbitlang.com/)运行单文件的结果由使用者手动反馈，未独立观察，不计入项目测试总数。没有验证浏览器集成、原生或发布构建、大表性能及真实业务数据。
+[本地验证记录](VERIFICATION.md)覆盖 Windows x64 下的 Wasm 与 JS（Node.js）调试构建，各运行同一套 49 项测试。另有[脚本正反例](scripts/test-report-example.ps1)，单独检查报告示例与文档的一致性。[往返测试](integer_roundtrip_test.mbt)分别核对文本差异和键冲突，以及预览上限与 JSON 报告上限的独立性。[报告测试](report_test.mbt)将输出解析为 JSON 值，检查类型、位置、转义、冲突来源和截断边界。早期在[官方语言之旅](https://tour.moonbitlang.com/)运行单文件的结果由使用者手动反馈，未独立观察，不计入项目测试总数。没有验证浏览器集成、原生或发布构建、大表性能及真实业务数据。

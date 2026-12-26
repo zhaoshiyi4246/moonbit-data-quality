@@ -2,13 +2,14 @@
 
 ## 本地项目结果
 
-2026-12-26，Windows x64，已有本地工具链，调试构建。加入整数键往返预览后，Wasm 和 JS（Node.js）分别运行同一套 48 项测试，各 48 项通过，0 项失败。对两次 `--verbose` 的输出按测试文件、行号和名称核对，48 条 `ok` 记录完全相同。四个文本示例的输出与各自测试中的字符串逐行比对，报告示例按解析后的 JSON 值比对。复验使用 `--frozen` 禁止依赖同步，全程离线。
+2026-12-26，Windows x64，已有本地工具链，调试构建。复核 JSON 样例检查后，Wasm 和 JS（Node.js）分别运行同一套 49 项测试，各 49 项通过，0 项失败。对两次 `--verbose` 的输出按测试文件、行号和名称核对，49 条 `ok` 记录完全相同。四个文本示例的输出与各自测试中的字符串逐行比对，报告示例按解析后的 JSON 值比对。复验使用 `--frozen` 禁止依赖同步，全程离线。
 
 | 工具 | 实际版本 |
 | --- | --- |
 | `moon version` | `moon 0.1.20261218 (6ec65ea 2026-12-18)` |
 | `moonc -v` | `v1.0.0-rc3+59b6157b9 (2026-12-22)` |
 | `node --version` | `v24.24.0` |
+| PowerShell 与 .NET | `7.7.0` 与 `11.0.0`，使用运行时自带的 `System.Text.Json` |
 | 官方标准库 | `moonbitlang/core 0.1.20261223+59b6157b9` |
 
 在已准备好 `.tools/` 的项目根目录，以下两次完整运行均退出 0。脚本会校验本地工具摘要，并在退出时恢复进程环境。
@@ -23,14 +24,50 @@ pwsh -NoProfile -File .\scripts\check-local.ps1 -Target js
 | Wasm 命令 | JS 命令 | 两个后端各自的结果 |
 | --- | --- | --- |
 | `moon check --frozen --target wasm --deny-warn --no-mbti` | `moon check --frozen --target js --deny-warn --no-mbti` | 严格检查通过 |
-| `moon test --frozen --target wasm` | `moon test --frozen --target js` | `Total tests: 48, passed: 48, failed: 0.` |
-| `moon test --frozen --target wasm --verbose` | `moon test --frozen --target js --verbose` | 43 个库黑盒测试、5 个示例白盒测试逐项显示 `ok` |
+| `moon test --frozen --target wasm` | `moon test --frozen --target js` | `Total tests: 49, passed: 49, failed: 0.` |
+| `moon test --frozen --target wasm --verbose` | `moon test --frozen --target js --verbose` | 44 个库黑盒测试、5 个示例白盒测试逐项显示 `ok` |
 | `moon build --frozen --target wasm` | `moon build --frozen --target js` | 五个示例均生成对应后端产物 |
 | `moon run --frozen --target wasm cmd/quickstart` | `moon run --frozen --target js cmd/quickstart` | [2 行](cmd/quickstart/quickstart_wbtest.mbt)全部匹配 |
 | `moon run --frozen --target wasm cmd/key_audit` | `moon run --frozen --target js cmd/key_audit` | [7 行](cmd/key_audit/key_audit_wbtest.mbt)全部匹配 |
 | `moon run --frozen --target wasm cmd/json_table` | `moon run --frozen --target js cmd/json_table` | [3 行](cmd/json_table/json_table_wbtest.mbt)全部匹配 |
 | `moon run --frozen --target wasm cmd/json_report` | `moon run --frozen --target js cmd/json_report` | [1 个 JSON 对象](cmd/json_report/json_report_wbtest.mbt)，与 README 报告一致 |
 | `moon run --frozen --target wasm cmd/demo` | `moon run --frozen --target js cmd/demo` | [8 行](cmd/demo/demo_wbtest.mbt)全部匹配 |
+
+### JSON 样例检查漏检与修复
+
+`1232b05` 到 `f32e048` 的 `scripts/check-local.ps1` 和 `report.mbt` 没有变化。改动前，在 `f32e048` 把 [README](README.md) 样例压成一行后，重放原脚本第 72–76 行。正常样例通过，但下列前八项变异也都得到 `rejected=False`，仅最后两项得到 `True`。原检查将结果转成 PowerShell 对象，比较时会发生类型转换或数组展开，且没有检查计数及明细。这个失败发生在检查脚本，未观察到两端示例自身输出错误。
+
+下面的命令复用本轮[测试数据](scripts/test-report-example.ps1)，对同一批单行输入重放旧判断。首行测试摘要来自新检查，后续 `rejected` 来自旧判断。无需切换提交。
+
+```powershell
+& {
+    . .\scripts\test-report-example.ps1
+    foreach ($name in 'string version','boolean version','array version','root array',
+                      'issue count','conflict count','truncated','number as raw',
+                      'wrong version','wrong kind') {
+        $report = ConvertFrom-Json -InputObject $invalid[$name]
+        $rejected = $report.kind -cne 'integer_key' -or $report.version -ne 1
+        "$name rejected=$rejected"
+    }
+}
+```
+
+完整运行现在调用[样例检查](scripts/report-example.ps1)，用 `System.Text.Json.JsonDocument` 读取唯一标记的 README 对象和实际单行输出。按 JSON 类型逐层比较，键名和解码字符串按序数比较，数组保持顺序。数字限定为本样例使用的 32 位整数字面量，拒绝 `1.0`。检查同名键重复、字段增删以及所有值，包括 `reason`。另在[示例白盒测试](cmd/json_report/json_report_wbtest.mbt)中独立列出完整预期对象。该严格比较只用于固定案例，版本 1 的普通读取方仍可容忍新增字段。
+
+单独复验脚本与 MoonBit 报告测试的命令如下。PowerShell 脚本可从项目根目录独立运行。其余命令使用上表中的本地工具环境。
+
+```powershell
+pwsh -NoProfile -File .\scripts\test-report-example.ps1
+moon test --frozen --target wasm --package local/cellcheck --file report_test.mbt --verbose
+moon test --frozen --target js --package local/cellcheck --file report_test.mbt --verbose
+moon test --frozen --target wasm cmd/json_report --verbose
+moon test --frozen --target js cmd/json_report --verbose
+```
+
+- 脚本接受 2 个正例，含对象键重排、等价转义和行内空白。30 个负例全部被拒绝，另覆盖数组替代对象、空值变字符串、缺项、额外字段、转义后重复的键、数组缩短或换序、非单行输出和无效 JSON。这些用例直接调用与实际输出相同的比较函数，未逐个替换编译产物。另在独立 `pwsh -NoProfile` 进程调用该函数，正常样例退出 0，字符串版本、布尔版本、根数组、两种错误计数和重复键这 6 项各退出 1。脚本只在本机的 PowerShell 版本上复验。
+- Wasm 和 JS 各通过 10 个报告库测试和 1 个报告示例测试，均已计入 49 项。新增库测试让错误或冲突分别先用完唯一的额度。两个总数均为 1，另一类明细为空，`truncated=true`。额度为 0 时两类都为空，仍有列名。额度为 1 时可读到错误原值 `actual`，或冲突的 `raw` 和第 1 行的 `first_raw`。限制条数不能用于脱敏。
+- 另用临时用例在两个后端实测合并顺序。在 `report_test.mbt` 中对同一列依次审计 `"01"`、`"bad"`、`"1"`、`"?"`、`"+1"`，按上面两条针对该文件的命令运行。每次导出均取 `limit=2`。原序得到错误行 `[2]` 和冲突行 `[3]`。交换两条错误后得到 `[4]` 和 `[3]`。继续交换两条冲突后得到 `[4,2]` 和 `[]`。合并按两个数组的当前位置比较，依赖原始行序。重排后的具体结果仅为观察，未固化为回归要求。临时用例未保留，也未计入总数。
+- 与 `f32e048` 比对，`report.mbt` 只增加注释，公开接口和示例入口未变。原有按行合并、共享额度和版本 1 的输出语义保持不变。
 
 ### 整数键往返文本差异
 
@@ -74,7 +111,7 @@ pwsh -NoProfile -File .\scripts\check-local.ps1 -JsonReport -Target wasm
 pwsh -NoProfile -File .\scripts\check-local.ps1 -JsonReport -Target js
 ```
 
-完整脚本用 PowerShell 解析示例输出并核对 `version` 和 `kind`。另行用 Node.js 的 `JSON.parse` 和 `assert.deepStrictEqual` 将两份报告与 [README](README.md) 中的 JSON 示例比较，字段、类型和数组顺序一致。合成输入产生 2 条错误、2 条冲突，额度为 3 时只导出第 2、3、4 行的明细。该检查允许对象键顺序和排版变化。
+`-JsonReport` 只运行示例，完整脚本的逐字段检查见上文。另行用 Node.js 的 `JSON.parse` 和 `assert.deepStrictEqual` 将两份报告与 [README](README.md) 中的 JSON 示例比较，字段、类型和数组顺序一致。合成输入产生 2 条错误、2 条冲突，额度为 3 时只导出第 2、3、4 行的明细。该检查允许对象键顺序和排版变化。
 
 ### JSON 表格输入
 
@@ -149,7 +186,7 @@ row 5 | qty (#3) | missing_cell | row ends before this column
 
 ### 与上一轮的差别
 
-历史上先有 12 个库测试和 1 个订单测试，加入快速开始后为 14 项。整数键预览新增 6 个库测试和 1 个示例回归，到 `954f79d` 为 21 项。JSON 输入再增加 8 个库测试和 1 个示例回归，到 `273db9d` 为 30 项。JSON 报告增加 9 个库测试和 1 个示例回归，到 `1232b05` 为 40 项。整数键往返预览增加 8 个库测试，当前共 48 项。浏览器单文件只覆盖最早的 13 项。
+历史上先有 12 个库测试和 1 个订单测试，加入快速开始后为 14 项。整数键预览新增 6 个库测试和 1 个示例回归，到 `954f79d` 为 21 项。JSON 输入再增加 8 个库测试和 1 个示例回归，到 `273db9d` 为 30 项。JSON 报告增加 9 个库测试和 1 个示例回归，到 `1232b05` 为 40 项。整数键往返预览增加 8 个库测试，到 `f32e048` 为 48 项。复核时新增 1 个共享额度和原值可见性的库测试，当前共 49 项。脚本正反例另计。浏览器单文件只覆盖最早的 13 项。
 
 整数键开发期间，选择单个测试文件时最初只指定 `--file` 缺少包名，CLI 返回 2，未运行用例。改用 `moon test --frozen --package local/cellcheck --file integer_key_test.mbt --verbose` 后，6 个整数键库测试均通过。
 
@@ -196,7 +233,7 @@ Windows 压缩包未内置标准库。只读查看[官方安装脚本](https://c
 
 ### 当前单文件的本地复验
 
-整数键开发期间，因共享的单元格检查函数改为返回已解析整数，在根目录执行 `pwsh -NoProfile -File .\scripts\tour.ps1 -Write` 及 `pwsh -NoProfile -File .\scripts\tour.ps1`，均退出 0。开发 JSON 输入、报告和往返预览时只复跑了不带 `-Write` 的一致性检查，退出 0，13 项、68 处断言同步。生成器只针对基础校验与订单演示，不包含快速开始、整数键审计、往返预览、JSON 输入或报告。以下为当前单文件摘要。
+整数键开发期间，因共享的单元格检查函数改为返回已解析整数，在根目录执行 `pwsh -NoProfile -File .\scripts\tour.ps1 -Write` 及 `pwsh -NoProfile -File .\scripts\tour.ps1`，均退出 0。开发 JSON 输入、报告、往返预览及本次复核时只复跑了不带 `-Write` 的一致性检查，退出 0，13 项、68 处断言同步。生成器只针对基础校验与订单演示，不包含快速开始、整数键审计、往返预览、JSON 输入或报告。以下为当前单文件摘要。
 
 ```text
 DDF6A79E04402230369B818501BF1E3C394DD22B72A14266244B9029869B565E  smoke/tour.mbt.txt
