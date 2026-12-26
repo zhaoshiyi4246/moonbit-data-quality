@@ -2,7 +2,7 @@
 
 ## 本地项目结果
 
-2026-12-26，Windows x64，已有本地工具链，调试构建。加入 JSON 表格入口后，Wasm 和 JS（Node.js）分别运行同一套 30 项测试，各 30 项通过，0 项失败。对两次 `--verbose` 的输出按测试文件、行号和名称核对，30 条 `ok` 记录完全相同。四个示例的实际输出分别与对应测试中的预期字符串逐行比对。复验使用 `--frozen` 禁止依赖同步，全程离线。
+2026-12-26，Windows x64，已有本地工具链，调试构建。加入 JSON 报告后，Wasm 和 JS（Node.js）分别运行同一套 40 项测试，各 40 项通过，0 项失败。对两次 `--verbose` 的输出按测试文件、行号和名称核对，40 条 `ok` 记录完全相同。四个文本示例的输出与各自测试中的字符串逐行比对，报告示例按解析后的 JSON 值比对。复验使用 `--frozen` 禁止依赖同步，全程离线。
 
 | 工具 | 实际版本 |
 | --- | --- |
@@ -18,22 +18,50 @@ pwsh -NoProfile -File .\scripts\check-local.ps1 -Target wasm
 pwsh -NoProfile -File .\scripts\check-local.ps1 -Target js
 ```
 
-如使用已在 PATH 中的完整工具链，可直接按下面两列复现。两列的命令本轮均退出 0。常规检查、测试、构建与四个示例由[脚本](scripts/check-local.ps1)运行，另行执行详细测试和示例输出比对。
+如使用已在 PATH 中的完整工具链，可直接按下面两列复现。两列的命令本轮均退出 0。常规检查、测试、构建与五个示例由[脚本](scripts/check-local.ps1)运行，另行执行详细测试和示例输出比对。
 
 | Wasm 命令 | JS 命令 | 两个后端各自的结果 |
 | --- | --- | --- |
 | `moon check --frozen --target wasm --deny-warn --no-mbti` | `moon check --frozen --target js --deny-warn --no-mbti` | 严格检查通过 |
-| `moon test --frozen --target wasm` | `moon test --frozen --target js` | `Total tests: 30, passed: 30, failed: 0.` |
-| `moon test --frozen --target wasm --verbose` | `moon test --frozen --target js --verbose` | 26 个库黑盒测试、4 个示例白盒测试逐项显示 `ok` |
-| `moon build --frozen --target wasm` | `moon build --frozen --target js` | 四个示例均生成对应后端产物 |
+| `moon test --frozen --target wasm` | `moon test --frozen --target js` | `Total tests: 40, passed: 40, failed: 0.` |
+| `moon test --frozen --target wasm --verbose` | `moon test --frozen --target js --verbose` | 35 个库黑盒测试、5 个示例白盒测试逐项显示 `ok` |
+| `moon build --frozen --target wasm` | `moon build --frozen --target js` | 五个示例均生成对应后端产物 |
 | `moon run --frozen --target wasm cmd/quickstart` | `moon run --frozen --target js cmd/quickstart` | [2 行](cmd/quickstart/quickstart_wbtest.mbt)全部匹配 |
 | `moon run --frozen --target wasm cmd/key_audit` | `moon run --frozen --target js cmd/key_audit` | [7 行](cmd/key_audit/key_audit_wbtest.mbt)全部匹配 |
 | `moon run --frozen --target wasm cmd/json_table` | `moon run --frozen --target js cmd/json_table` | [3 行](cmd/json_table/json_table_wbtest.mbt)全部匹配 |
+| `moon run --frozen --target wasm cmd/json_report` | `moon run --frozen --target js cmd/json_report` | [1 个 JSON 对象](cmd/json_report/json_report_wbtest.mbt)，与 README 报告一致 |
 | `moon run --frozen --target wasm cmd/demo` | `moon run --frozen --target js cmd/demo` | [8 行](cmd/demo/demo_wbtest.mbt)全部匹配 |
+
+### 版本 1 的 JSON 报告
+
+先检查了[原有诊断](api.mbt)和[整数键示例](cmd/key_audit/main.mbt)。MoonBit 调用方可以直接读结构体，但 `describe()` 会省略原值，按分隔符拆分显示文本也无法可靠还原包含换行或竖线的字段。[报告入口](report.mbt)直接使用结构体中的字段，无需重新校验或解析说明文字。
+
+在脚本使用的同一本地环境中，以下命令生成接口并单独复验新增的 [9 个库测试](report_test.mbt)和 [1 个示例测试](cmd/json_report/json_report_wbtest.mbt)。两个后端均为 9/9 和 1/1，已计入上表。
+
+```sh
+moon check --frozen --target wasm --deny-warn
+moon test --frozen --target wasm --package local/cellcheck --file report_test.mbt --verbose
+moon test --frozen --target js --package local/cellcheck --file report_test.mbt --verbose
+moon test --frozen --target wasm cmd/json_report --verbose
+moon test --frozen --target js cmd/json_report --verbose
+```
+
+- 用标准库重新解析报告并拒绝重复对象键。核对表级问题、物理列号、首次重复行、短行的 `null`、空串与文本 `"null"`。列名、候选值和原值覆盖引号、反斜杠、控制字符、中文、组合字符及表情。另测全部六种输入错误的代码、路径和字段名。
+- 原文不同但整数相同、原文重复、非法值被排除、无数据、重名表头、负零和 32 位整数两端均有断言。对错误和冲突交错出现的两组样本，逐个核对不同上限下的行号、总数和截断标志，检查导出后原数组仍保持顺序。
+- 101 条诊断默认只导出前 100 条，末条独有的原值未进入输出。另测负值、零、恰好容纳全部记录和 32 位最大上限。测试验证明细条数，未测超长字符串、输出字节上限或大表内存消耗。原值和错误说明未做脱敏。
+
+两个快捷命令各输出一份单行报告，退出码均为 0。
+
+```powershell
+pwsh -NoProfile -File .\scripts\check-local.ps1 -JsonReport -Target wasm
+pwsh -NoProfile -File .\scripts\check-local.ps1 -JsonReport -Target js
+```
+
+完整脚本用 PowerShell 解析示例输出并核对 `version` 和 `kind`。另行用 Node.js 的 `JSON.parse` 和 `assert.deepStrictEqual` 将两份报告与 [README](README.md) 中的 JSON 示例比较，字段、类型和数组顺序一致。合成输入产生 2 条错误、2 条冲突，额度为 3 时只导出第 2、3、4 行的明细。该检查允许对象键顺序和排版变化。
 
 ### JSON 表格输入
 
-在相同的本地工具环境中，另行运行以下命令。第一条更新[公开接口清单](pkg.generated.mbti)，后两条分别运行 [8 个 JSON 库测试](json_table_test.mbt)，各 8 项通过，0 项失败。单独复跑不重复计数。
+开发 JSON 输入时，另行运行以下命令。第一条更新[公开接口清单](pkg.generated.mbti)，后两条分别运行 [8 个 JSON 输入库测试](json_table_test.mbt)，各 8 项通过，0 项失败。单独复跑不重复计数。
 
 ```sh
 moon check --frozen --target wasm --deny-warn
@@ -68,7 +96,7 @@ row 3 | qty (#2) | missing_cell | row ends before this column
 - [基础测试](cellcheck_test.mbt) 12 项。原有 `unique=true` 按原文比较，`01` 与 `1` 互异。
 - [整数键库测试](integer_key_test.mbt) 6 项。首个用例把原订单的同一组编号分别交给原文校验和整数键预览。原文检查只在第 3 行发现重复，第 4 行为空。转换预览保留上述信息并指出第 2 行将与第 1 行合并。另测两种首行不同、符号与前导零、32 位边界、空串、短行、类型错误、溢出、列绑定和调用隔离。
 - 其中一个测试穷举 8 个手工标注字符串的 512 个有序三元组。对照逻辑直接在更早的行中找首个相同整数和首个相同原文，不使用被测的整数解析或映射来生成预期值。这是一个有限集合下的测试，不是 512 个独立项目测试，也不是任意输入的正确性证明。
-- 四个示例各 1 项输出回归。[整数键示例](cmd/key_audit/main.mbt)的 9 行数据中有 2 行新增冲突、2 行已有重复、3 行被拒绝，其余 2 行各自首次出现。示例先输出冲突再输出拒绝原因，两个数组分别按行排序。
+- 五个示例各 1 项输出回归。[整数键示例](cmd/key_audit/main.mbt)的 9 行数据中有 2 行新增冲突、2 行已有重复、3 行被拒绝，其余 2 行各自首次出现。示例先输出冲突再输出拒绝原因，两个数组分别按行排序。
 
 ```text
 row 2 | '1' -> 1 | new | first integer at row 1 '01'
@@ -104,7 +132,7 @@ row 5 | qty (#3) | missing_cell | row ends before this column
 
 ### 与上一轮的差别
 
-历史上先有 12 个库测试和 1 个订单测试，加入快速开始后为 14 项。整数键预览新增 6 个库测试和 1 个示例回归，到 `954f79d` 为 21 项。JSON 输入再增加 8 个库测试和 1 个示例回归，当前共 30 项。浏览器单文件只覆盖最早的 13 项。
+历史上先有 12 个库测试和 1 个订单测试，加入快速开始后为 14 项。整数键预览新增 6 个库测试和 1 个示例回归，到 `954f79d` 为 21 项。JSON 输入再增加 8 个库测试和 1 个示例回归，到 `273db9d` 为 30 项。JSON 报告增加 9 个库测试和 1 个示例回归，当前共 40 项。浏览器单文件只覆盖最早的 13 项。
 
 整数键开发期间，选择单个测试文件时最初只指定 `--file` 缺少包名，CLI 返回 2，未运行用例。改用 `moon test --frozen --package local/cellcheck --file integer_key_test.mbt --verbose` 后，6 个整数键库测试均通过。
 
@@ -151,7 +179,7 @@ Windows 压缩包未内置标准库。只读查看[官方安装脚本](https://c
 
 ### 当前单文件的本地复验
 
-整数键开发期间，因共享的单元格检查函数改为返回已解析整数，在根目录执行 `pwsh -NoProfile -File .\scripts\tour.ps1 -Write` 及 `pwsh -NoProfile -File .\scripts\tour.ps1`，均退出 0。JSON 开发期间只复跑了不带 `-Write` 的一致性检查，退出 0，13 项、68 处断言同步。生成器只针对基础校验与订单演示，不包含快速开始、整数键预览和 JSON 入口。以下为当前单文件摘要。
+整数键开发期间，因共享的单元格检查函数改为返回已解析整数，在根目录执行 `pwsh -NoProfile -File .\scripts\tour.ps1 -Write` 及 `pwsh -NoProfile -File .\scripts\tour.ps1`，均退出 0。开发 JSON 输入和报告时只复跑了不带 `-Write` 的一致性检查，退出 0，13 项、68 处断言同步。生成器只针对基础校验与订单演示，不包含快速开始、整数键预览、JSON 输入或报告。以下为当前单文件摘要。
 
 ```text
 DDF6A79E04402230369B818501BF1E3C394DD22B72A14266244B9029869B565E  smoke/tour.mbt.txt

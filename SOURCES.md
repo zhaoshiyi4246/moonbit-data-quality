@@ -6,11 +6,12 @@ Cellcheck 使用 AI 辅助编写 MoonBit 代码、测试、示例、PowerShell �
 
 - [列规则和诊断](api.mbt)、[表头绑定与逐格校验](validate.mbt)、[十进制整数解析](decimal.mbt)和[整数键审查](integer_key.mbt)在项目内实现。
 - [JSON 表格入口](json_table.mbt)调用标准库解析 JSON，启用 `reject_duplicate_keys=true`。Cellcheck 检查字段、数组和字符串类型，提供错误路径，保留解码后的字符串与各行宽度。
+- [JSON 报告](report.mbt)复用标准库的 `Json` 和 `stringify()` 处理编码和转义。离线查阅了标准库的 `json/to_json.mbt` 和 `json/json.mbt`。该版本默认将 `Some(x)` 编为单元素数组，报告自行将可选字段映射为标量或 `null`。版本、字段、分类和截断规则由本项目定义。
 - 各包的 `pkg.generated.mbti` 由 MoonBit 工具生成，列出公开接口。[单文件生成脚本](scripts/tour.ps1)从本项目源码和测试生成 [tour](smoke/tour.mbt.txt) 和 [boundaries](smoke/boundaries.mbt.txt)。这两份文本仅覆盖基础规则和订单示例。
 
 ## 构建依赖与许可范围
 
-[模块清单](moon.mod)没有声明第三方包依赖。四个示例的包配置仅导入本地模块 `local/cellcheck`。以下信息来自项目清单、源码、生成接口和本地验证环境。
+[模块清单](moon.mod)没有声明第三方包依赖。五个示例的运行代码仅导入本地模块 `local/cellcheck`。[报告示例包](cmd/json_report/moon.pkg)的白盒测试另使用项目已有的标准库 `moonbitlang/core/json` 解析输出。以下信息来自项目清单、源码、生成接口和本地验证环境。
 
 | 组件 | 用途与依据 |
 | --- | --- |
@@ -51,4 +52,4 @@ Cellcheck 使用 AI 辅助编写 MoonBit 代码、测试、示例、PowerShell �
 
 [整数键测试](integer_key_test.mbt)在同一组编号上对比 Cellcheck 自身的两种检查。`"01"`、`"1"`、`"01"` 按原文只有第 3 行重复，转为有符号 32 位整数后第 2 行也与第 1 行冲突。[JSON 测试](json_table_test.mbt)还核对了输入中的类型和转义处理。没有做跨文件漂移分析、竞品性能比较或独创性鉴定。
 
-[本地验证记录](VERIFICATION.md)覆盖 Windows x64 下的 Wasm 与 JS（Node.js）调试构建，各运行同一套 30 项测试。早期在[官方语言之旅](https://tour.moonbitlang.com/)运行单文件的结果由使用者手动反馈，未独立观察，不计入项目测试总数。没有验证浏览器集成、原生或发布构建、大表性能及真实业务数据。
+[本地验证记录](VERIFICATION.md)覆盖 Windows x64 下的 Wasm 与 JS（Node.js）调试构建，各运行同一套 40 项测试。[报告测试](report_test.mbt)将输出解析为 JSON 值，检查类型、位置、转义、冲突来源和截断边界。早期在[官方语言之旅](https://tour.moonbitlang.com/)运行单文件的结果由使用者手动反馈，未独立观察，不计入项目测试总数。没有验证浏览器集成、原生或发布构建、大表性能及真实业务数据。

@@ -2,11 +2,11 @@
 
 Cellcheck 是一个 MoonBit 表格校验库原型。它从[约定格式的 JSON 文本](json_table.mbt)或已有字符串数组取得表格，按列名校验并返回位置、原值、规则和原因。对准备转成整数的标识符列，还可以[预览转换带来的冲突](integer_key.mbt)。例如 `01` 和 `1` 按原文互异，转成整数后都等于 1。
 
-项目采用 [MIT 许可证](LICENSE)。示例使用合成数据，开发中使用了 AI 辅助。依赖、参考资料和验证边界见[来源说明](SOURCES.md)。
+调用方可以直接读取 MoonBit 结构体，或把校验结果、整数键审计结果和输入错误导出为[限制明细条数的 JSON 报告](report.mbt)。项目采用 [MIT 许可证](LICENSE)。示例使用合成数据，开发中使用了 AI 辅助。依赖、参考资料和验证边界见[来源说明](SOURCES.md)。
 
 ## 离线快速开始
 
-在已有 MoonBit 工具链及标准库的环境中，进入项目根目录运行 `moon run --frozen cmd/quickstart`。示例内置数据，无需下载第三方包。[模块名](moon.mod) `local/cellcheck` 用于本地构建，四个示例均直接导入同一模块。JSON 入口要求标准库的 `@json.parse` 支持 `reject_duplicate_keys`，已测试的版本见[验证记录](VERIFICATION.md)。
+在已有 MoonBit 工具链及标准库的环境中，进入项目根目录运行 `moon run --frozen cmd/quickstart`。示例内置数据，无需下载第三方包。[模块名](moon.mod) `local/cellcheck` 用于本地构建，五个示例均直接导入同一模块。JSON 入口要求标准库的 `@json.parse` 支持 `reject_duplicate_keys`，已测试的版本见[验证记录](VERIFICATION.md)。
 
 本地 Windows x64 工作区还可使用下面的 PowerShell 7 命令。它需要预先准备在 `.tools/moon` 的工具链、标准库和 `.tools/` 下的官方校验清单。脚本只在当前进程内配置工具路径，退出时恢复环境。
 
@@ -127,9 +127,70 @@ row 9 | id (#1) | overflow | outside signed 32-bit range
 
 只模拟 ASCII 有符号十进制到 32 位整数的转换，`-0`、`+0` 和 `0` 得到同一整数。需要同时查看 `issues` 和 `conflicts`。遇到冲突不代表业务上应当合并，更不能只数不同整数就推断丢失了多少条业务记录。
 
-## 复现测试和四个示例
+## 把诊断交给其他程序
 
-在有本地工具目录的 Windows 工作区，[脚本](scripts/check-local.ps1)核对工具摘要，执行严格检查、测试、构建和四个示例。脚本核对快速开始源码及上面三个示例的实际输出与文档是否一致。JS 运行另需 PATH 中已有 Node.js。
+`Diagnostic::describe()` 为人阅读而省略了原值，列名和说明也可能含竖线或换行。需要把结果交给其他程序时，调用 `@cellcheck.report_json(report, limit=100)` 得到一个 JSON 对象的紧凑文本。它只编码已有结果，不重新解析表格或运行规则。
+
+| 传入的 `Report` | 输出的 `kind` | 内容 |
+| --- | --- | --- |
+| `Validation(issues)` | `validation` | 传入 `validate` 的返回数组。输出 `issue_count`、`issues` 和 `truncated` |
+| `IntegerKey(audit)` | `integer_key` | 传入 `audit_integer_key` 的结果。除以上字段外还有 `column`、`column_index`、`conflict_count` 和 `conflicts` |
+| `InputError(err)` | `input_error` | 传入捕获的 `JsonTableError`。输出 `code`、`path`、`field` 和 `reason`。这是一次解析失败，无明细数组，始终返回该错误 |
+
+例如，对快速开始中的 `issues` 调用 `@cellcheck.report_json(Validation(issues), limit=1)`，会保留首条 `qty` 诊断，`issue_count` 仍为 2，`truncated` 为 `true`。
+
+### 从输入到报告的示例
+
+运行 `moon run --frozen cmd/json_report`，或在有本地工具目录的 Windows 工作区运行 `pwsh -NoProfile -File .\scripts\check-local.ps1 -JsonReport`。[示例](cmd/json_report/main.mbt)的内置输入为 `{"headers":["id"],"rows":[["01"],["+1"],[""],["+1"],["?"]]}`。
+
+```moonbit
+fn id_report(text : String) -> String {
+  let table = @cellcheck.parse_json_table(text) catch {
+    err => return @cellcheck.report_json(InputError(err))
+  }
+  let audit = @cellcheck.audit_integer_key(table.headers, table.rows, "id")
+  @cellcheck.report_json(IntegerKey(audit), limit=3)
+}
+```
+
+实际输出为单行，下面为便于阅读加了缩进。
+
+```json
+{
+  "version": 1,
+  "kind": "integer_key",
+  "column": "id",
+  "column_index": 1,
+  "issue_count": 2,
+  "conflict_count": 2,
+  "truncated": true,
+  "issues": [
+    {"row": 3, "column": "id", "column_index": 1, "rule": "required",
+     "reason": "empty string", "actual": "", "first_row": null}
+  ],
+  "conflicts": [
+    {"row": 2, "raw": "+1", "value": 1, "first_row": 1, "first_raw": "01",
+     "first_exact_row": null, "is_new": true},
+    {"row": 4, "raw": "+1", "value": 1, "first_row": 1, "first_raw": "01",
+     "first_exact_row": 2, "is_new": false}
+  ]
+}
+```
+
+两个数组共用 3 条明细的额度，所以选中第 2、3、4 行，第 5 行的非法整数仅计入总数。第 4 行与第 2 行原文相同，整数键最早出现在第 1 行。即使 `issues` 为空，也应检查 `conflict_count`。
+
+### 版本 1 的读取约定
+
+- **条数**　`limit` 默认 100，非正数只返回校验或审计的元数据和空数组。计数为截断前的完整条数，有任意明细被省略时 `truncated` 为真。校验按原诊断顺序取前若干条，同一行的多条诊断分别计数。审计按行序从两个数组合计取前若干条，仍按类别分别输出。上限仅约束明细条数，不限制字符串长度、输出字节数或上游校验的内存占用。
+- **位置和空值**　每条 `issues` 明细包含下文列出的全部 7 个诊断字段。数据行号和物理列号从 1 开始。无对应值的可选字段保留键并写成 JSON `null`，包括表级错误的行号和短行缺失的原值。空串 `""` 与文本 `"null"` 都保留为字符串。
+- **冲突**　每条 `conflicts` 明细保留 `IntegerConflict` 的全部 6 个字段。转换值 `value` 是 JSON 整数，`raw` 和 `first_raw` 是字符串。布尔值 `is_new` 来自 `is_new()`，仅在 `first_exact_row` 为 `null` 时为真。无效键仅进入 `issues`。
+- **输入错误**　`code` 分别为 `invalid_json`、`expected_object`、`missing_field`、`unexpected_field`、`expected_array`、`expected_string`。语法或重复键错误的 `path` 为 `null`，根类型和字段错误为 `$`，数组和字符串错误保留从 0 开始的路径。仅缺字段和多字段错误在 `field` 中提供字段名，其他情况为 `null`。
+- **转义和隐私**　标准库处理双引号、反斜杠和控制字符。用 JSON 解析器解码一次即可取得原字符串。报告不脱敏，原值、列名、枚举候选及输入错误说明都可能含敏感信息。
+- **稳定性**　先识别数字 `version` 和 `kind`。版本 1 约定上述字段的名称、类型、空值语义、分类代码和数组顺序。调用方应容忍新增字段，遇到未知版本应显式处理。请按 `rule`、`code` 或 `is_new` 分支，避免依赖 `reason` 的措辞、对象键顺序、空白或转义拼写。
+
+## 复现测试和五个示例
+
+在有本地工具目录的 Windows 工作区，[脚本](scripts/check-local.ps1)核对工具摘要，执行严格检查、测试、构建和五个示例。脚本比对快速开始源码及三个文本示例的文档输出，另解析 JSON 报告并检查版本和类型。JS 运行另需 PATH 中已有 Node.js。
 
 ```powershell
 pwsh -NoProfile -File .\scripts\check-local.ps1
@@ -146,14 +207,15 @@ moon build --frozen --target wasm
 moon run --frozen --target wasm cmd/quickstart
 moon run --frozen --target wasm cmd/key_audit
 moon run --frozen --target wasm cmd/json_table
+moon run --frozen --target wasm cmd/json_report
 moon run --frozen --target wasm cmd/demo
 ```
 
-[订单示例](cmd/demo/main.mbt)使用 5 行合成数据，另覆盖缺列、短行、必填、溢出、范围和重复来源。测试包括[基础校验](cellcheck_test.mbt)、[整数键审查](integer_key_test.mbt)、[JSON 输入](json_table_test.mbt)以及[快速开始](cmd/quickstart/quickstart_wbtest.mbt)、[转换示例](cmd/key_audit/key_audit_wbtest.mbt)、[JSON 示例](cmd/json_table/json_table_wbtest.mbt)和[订单示例](cmd/demo/demo_wbtest.mbt)的输出回归。工具版本、后端、运行结果与单文件验证的区别见[验证记录](VERIFICATION.md)。
+[订单示例](cmd/demo/main.mbt)使用 5 行合成数据，另覆盖缺列、短行、必填、溢出、范围和重复来源。库测试覆盖[基础校验](cellcheck_test.mbt)、[整数键审查](integer_key_test.mbt)、[JSON 输入](json_table_test.mbt)和[报告输出](report_test.mbt)。[快速开始](cmd/quickstart/quickstart_wbtest.mbt)、[转换示例](cmd/key_audit/key_audit_wbtest.mbt)、[JSON 输入示例](cmd/json_table/json_table_wbtest.mbt)、[报告示例](cmd/json_report/json_report_wbtest.mbt)和[订单示例](cmd/demo/demo_wbtest.mbt)各有一项回归测试。工具版本、后端、运行结果与单文件验证的区别见[验证记录](VERIFICATION.md)。
 
 ## 公开接口
 
-[api.mbt](api.mbt) 定义基础校验，[json_table.mbt](json_table.mbt) 定义 JSON 表格输入，[integer_key.mbt](integer_key.mbt) 定义键转换预览。完整签名见编译器生成的[公开接口清单](pkg.generated.mbti)。这里的“原文”指解析器交付的单元格字符串，无法还原文件中的引号、转义或物理行号。
+[api.mbt](api.mbt) 定义基础校验，[json_table.mbt](json_table.mbt) 定义 JSON 表格输入，[integer_key.mbt](integer_key.mbt) 定义键转换预览，[report.mbt](report.mbt) 定义 JSON 报告。完整签名见编译器生成的[公开接口清单](pkg.generated.mbti)。这里的“原文”指解析器交付的单元格字符串，无法还原文件中的引号、转义或物理行号。
 
 - `column(name, kind, required=false, unique=false) -> Column` 为一个列名指定一种 `Kind`，另可要求非空和唯一。
 - `validate(headers, rows, schema) -> Array[Diagnostic]` 接收 `Array[String]`、`Array[Array[String]]` 和 `Array[Column]`。空结果表示所声明的检查没有发现问题。调用不修改输入。
@@ -187,8 +249,8 @@ moon run --frozen --target wasm cmd/demo
 
 - **输入** 仅支持已有字符串数组和上述 JSON 文本格式。没有 JSONL、对象行、JSON 规则配置、CSV 读写、文件或标准输入命令行入口。示例中的行号不能直接当作源文件行号。
 - **规则** 仅检查已声明的列，不能用来保证整张表列数一致。没有类型推断、浮点或日期校验、跨列关系、自动修复和缺失值填补。
-- **规模** JSON 入口先把整段文本解析为内存中的 JSON 值，再构造表格。所有输入行、诊断和去重键驻留内存，未实现流式处理，也未设置输入大小或校验错误条数上限。[整数解析](decimal.mbt)逐字符扫描，枚举逐项查找。没有大表性能基准。
-- **验证范围** 在 Windows x64 的 Wasm 和 JS（Node.js）调试构建上，同一套 30 项测试各通过 30 项，包括 26 项库测试和 4 项示例回归。早期浏览器单文件结果仅覆盖基础规则和订单示例。未验证浏览器集成、原生后端、发布构建或真实业务数据。
+- **规模** JSON 入口先把整段文本解析为内存中的 JSON 值，再构造表格。所有输入行、诊断和去重键驻留内存，报告的 `limit` 仅在导出时生效。未实现流式处理，也未设置输入大小或校验错误条数上限。[整数解析](decimal.mbt)逐字符扫描，枚举逐项查找。没有大表性能基准。
+- **验证范围** Windows x64 上的 Wasm 和 JS（Node.js）调试构建均通过同一套 40 项测试，包括 35 项库测试和 5 项示例回归。早期浏览器单文件结果仅覆盖基础规则和订单示例。未验证浏览器集成、原生后端、发布构建或真实业务数据。
 
 ## 来源与许可
 

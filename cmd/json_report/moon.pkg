@@ -1,0 +1,9 @@
+import {
+  "local/cellcheck",
+}
+
+import {
+  "moonbitlang/core/json",
+} for "wbtest"
+
+pkgtype(kind: "executable")

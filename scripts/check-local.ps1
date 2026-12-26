@@ -4,6 +4,7 @@ param(
     [Parameter(ParameterSetName='Quickstart')][switch]$Quickstart,
     [Parameter(ParameterSetName='KeyAudit')][switch]$KeyAudit,
     [Parameter(ParameterSetName='JsonTable')][switch]$JsonTable,
+    [Parameter(ParameterSetName='JsonReport')][switch]$JsonReport,
     [ValidateSet('wasm','js')][string]$Target = 'wasm'
 )
 $ErrorActionPreference = 'Stop'
@@ -42,6 +43,7 @@ try {
         'Quickstart' { 'cmd/quickstart' }
         'KeyAudit'   { 'cmd/key_audit' }
         'JsonTable'  { 'cmd/json_table' }
+        'JsonReport' { 'cmd/json_report' }
     }
     if ($example) {
         & $moon run --frozen --target $Target $example
@@ -57,16 +59,22 @@ try {
     & $moon build --frozen --target $Target
     if ($LASTEXITCODE) { throw 'moon build failed' }
 
-    # Compare the documented examples with real stdout, including order.
+    # Compare text examples literally. JSON object member order is not significant.
     $readme = (Get-Content -LiteralPath README.md -Raw -Encoding utf8).Replace("`r`n", "`n")
     $source = (Get-Content -LiteralPath cmd/quickstart/main.mbt -Raw -Encoding utf8).Replace("`r`n", "`n").TrimEnd()
     $sourceBlock = @('```moonbit', $source, '```') -join "`n"
     if (!$readme.Contains($sourceBlock)) { throw 'Quickstart source differs from README.md' }
-    foreach ($example in 'cmd/quickstart','cmd/key_audit','cmd/json_table','cmd/demo') {
+    foreach ($example in 'cmd/quickstart','cmd/key_audit','cmd/json_table','cmd/json_report','cmd/demo') {
         $lines = @(& $moon run --frozen --target $Target $example)
         if ($LASTEXITCODE) { throw "moon run $example failed" }
         $lines
-        if ($example -ne 'cmd/demo') {
+        if ($example -eq 'cmd/json_report') {
+            if ($lines.Count -ne 1) { throw 'Expected one compact JSON report' }
+            $report = ConvertFrom-Json -InputObject $lines[0]
+            if ($report.kind -cne 'integer_key' -or $report.version -ne 1) {
+                throw 'Unexpected JSON report kind or version'
+            }
+        } elseif ($example -ne 'cmd/demo') {
             $outputBlock = @('```text', ($lines -join "`n"), '```') -join "`n"
             if (!$readme.Contains($outputBlock)) { throw "$example output differs from README.md" }
             Write-Output "$example stdout matches README.md."

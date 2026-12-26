@@ -12,6 +12,8 @@ pub fn column(String, Kind, required? : Bool, unique? : Bool) -> Column
 
 pub fn parse_json_table(String) -> JsonTable raise JsonTableError
 
+pub fn report_json(Report, limit? : Int32) -> String
+
 pub fn validate(Array[String], Array[Array[String]], Array[Column]) -> Array[Diagnostic]
 
 // Errors
@@ -72,6 +74,12 @@ pub(all) enum Kind {
   Integer
   IntRange(Int32, Int32)
   OneOf(Array[String])
+}
+
+pub(all) enum Report {
+  Validation(Array[Diagnostic])
+  IntegerKey(IntegerKeyAudit)
+  InputError(JsonTableError)
 }
 
 // Type aliases
