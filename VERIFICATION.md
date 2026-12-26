@@ -2,7 +2,7 @@
 
 ## 本地项目结果
 
-Windows x64，已有本地工具链，调试构建。Wasm 和 JS（Node.js）分别运行同一套 21 项测试，各 21 项通过，0 项失败。示例输出分别与对应测试中的预期字符串逐行比对。复验使用 `--frozen` 禁止依赖同步，没有下载或安装软件。
+2026-12-26，Windows x64，已有本地工具链，调试构建。加入 JSON 表格入口后，Wasm 和 JS（Node.js）分别运行同一套 30 项测试，各 30 项通过，0 项失败。对两次 `--verbose` 的输出按测试文件、行号和名称核对，30 条 `ok` 记录完全相同。四个示例的实际输出分别与对应测试中的预期字符串逐行比对。复验使用 `--frozen` 禁止依赖同步，全程离线。
 
 | 工具 | 实际版本 |
 | --- | --- |
@@ -18,26 +18,57 @@ pwsh -NoProfile -File .\scripts\check-local.ps1 -Target wasm
 pwsh -NoProfile -File .\scripts\check-local.ps1 -Target js
 ```
 
-如使用已在 PATH 中的完整工具链，可直接按下面两列复现。两列的命令本轮均退出 0。常规检查、测试、构建与三个示例由[脚本](scripts/check-local.ps1)运行，另行执行详细测试和示例输出比对。
+如使用已在 PATH 中的完整工具链，可直接按下面两列复现。两列的命令本轮均退出 0。常规检查、测试、构建与四个示例由[脚本](scripts/check-local.ps1)运行，另行执行详细测试和示例输出比对。
 
 | Wasm 命令 | JS 命令 | 两个后端各自的结果 |
 | --- | --- | --- |
 | `moon check --frozen --target wasm --deny-warn --no-mbti` | `moon check --frozen --target js --deny-warn --no-mbti` | 严格检查通过 |
-| `moon test --frozen --target wasm` | `moon test --frozen --target js` | `Total tests: 21, passed: 21, failed: 0.` |
-| `moon test --frozen --target wasm --verbose` | `moon test --frozen --target js --verbose` | 18 个库黑盒测试、3 个示例白盒测试逐项显示 `ok` |
-| `moon build --frozen --target wasm` | `moon build --frozen --target js` | 三个示例均生成对应后端产物 |
+| `moon test --frozen --target wasm` | `moon test --frozen --target js` | `Total tests: 30, passed: 30, failed: 0.` |
+| `moon test --frozen --target wasm --verbose` | `moon test --frozen --target js --verbose` | 26 个库黑盒测试、4 个示例白盒测试逐项显示 `ok` |
+| `moon build --frozen --target wasm` | `moon build --frozen --target js` | 四个示例均生成对应后端产物 |
 | `moon run --frozen --target wasm cmd/quickstart` | `moon run --frozen --target js cmd/quickstart` | [2 行](cmd/quickstart/quickstart_wbtest.mbt)全部匹配 |
 | `moon run --frozen --target wasm cmd/key_audit` | `moon run --frozen --target js cmd/key_audit` | [7 行](cmd/key_audit/key_audit_wbtest.mbt)全部匹配 |
+| `moon run --frozen --target wasm cmd/json_table` | `moon run --frozen --target js cmd/json_table` | [3 行](cmd/json_table/json_table_wbtest.mbt)全部匹配 |
 | `moon run --frozen --target wasm cmd/demo` | `moon run --frozen --target js cmd/demo` | [8 行](cmd/demo/demo_wbtest.mbt)全部匹配 |
 
-单独检查时，`moon check --frozen --deny-warn` 生成了最新的[公开接口清单](pkg.generated.mbti)。选择单个测试文件时，最初只指定 `--file` 缺少包名，CLI 返回 2，未运行用例。改用 `moon test --frozen --package local/cellcheck --file integer_key_test.mbt --verbose` 后，6 个新增库测试均通过。单项复跑不重复计数。
+### JSON 表格输入
+
+在相同的本地工具环境中，另行运行以下命令。第一条更新[公开接口清单](pkg.generated.mbti)，后两条分别运行 [8 个 JSON 库测试](json_table_test.mbt)，各 8 项通过，0 项失败。单独复跑不重复计数。
+
+```sh
+moon check --frozen --target wasm --deny-warn
+moon test --frozen --target wasm --package local/cellcheck --file json_table_test.mbt --verbose
+moon test --frozen --target js --package local/cellcheck --file json_table_test.mbt --verbose
+```
+
+- 开发时第一次用 `assert_eq` 比较错误值，严格检查报 4018，提示 `JsonTableError` 缺少 `Debug`。为错误类型派生 `Eq` 和 `Debug` 后检查通过。
+- 成功路径覆盖零列、零行、空行、短行、额外单元格、重名表头、空白、引号、反斜杠、换行、Unicode 转义和代理对。对同一张表调用原文唯一性检查和整数键审查，确认 `"01"` 与 `"1"` 在两种检查下的结果不同。
+- 失败路径覆盖损坏或尾随 JSON、无效转义、重复键、错误根类型、缺字段、多字段、非数组字段和非数组行。整数、小数、指数、大整数、布尔值、`null`、数组和对象分别放入表头、普通单元格和超宽行的额外位置，核对错误类型与从 0 开始的路径。
+- [JSON 示例测试](cmd/json_table/json_table_wbtest.mbt)另有 1 项，验证解析成功时的三条诊断，以及第二行第二格为 JSON 数字时仅返回 `input | $.rows[1][1]: expected a string`。第一行即使有业务错误，也没有部分校验结果。
+
+单独运行示例的两个命令均退出 0。核对过 README 中的 JSON 输入和函数与[示例源码](cmd/json_table/main.mbt)一致。
+
+```powershell
+pwsh -NoProfile -File .\scripts\check-local.ps1 -JsonTable -Target wasm
+pwsh -NoProfile -File .\scripts\check-local.ps1 -JsonTable -Target js
+```
+
+两个后端的实际标准输出相同。
+
+```text
+row 2 | qty (#2) | integer | expected [+-]?[0-9]+
+row 3 | id (#1) | unique | first seen at row 1
+row 3 | qty (#2) | missing_cell | row ends before this column
+```
+
+本次从完整的 MoonBit 字符串开始，只测了[指定对象格式](README.md)。解析器会构造整个 JSON 值，遇到输入错误只报告一个。未验证字节编码转换、文件或标准输入、JSONL、流式处理、大输入的时间和内存上限。示例使用内置合成数据。
 
 ### 整数转换的对照与实际输出
 
 - [基础测试](cellcheck_test.mbt) 12 项。原有 `unique=true` 按原文比较，`01` 与 `1` 互异。
-- [新增库测试](integer_key_test.mbt) 6 项。首个用例把原订单的同一组编号分别交给原文校验和整数键预览。原文检查只在第 3 行发现重复，第 4 行为空。转换预览保留上述信息并指出第 2 行将与第 1 行合并。另测两种首行不同、符号与前导零、32 位边界、空串、短行、类型错误、溢出、列绑定和调用隔离。
+- [整数键库测试](integer_key_test.mbt) 6 项。首个用例把原订单的同一组编号分别交给原文校验和整数键预览。原文检查只在第 3 行发现重复，第 4 行为空。转换预览保留上述信息并指出第 2 行将与第 1 行合并。另测两种首行不同、符号与前导零、32 位边界、空串、短行、类型错误、溢出、列绑定和调用隔离。
 - 其中一个测试穷举 8 个手工标注字符串的 512 个有序三元组。对照逻辑直接在更早的行中找首个相同整数和首个相同原文，不使用被测的整数解析或映射来生成预期值。这是一个有限集合下的测试，不是 512 个独立项目测试，也不是任意输入的正确性证明。
-- 三个示例各 1 项输出回归。[整数键示例](cmd/key_audit/main.mbt)的 9 行数据中有 2 行新增冲突、2 行已有重复、3 行被拒绝，其余 2 行各自首次出现。示例先输出冲突再输出拒绝原因，两个数组分别按行排序。
+- 四个示例各 1 项输出回归。[整数键示例](cmd/key_audit/main.mbt)的 9 行数据中有 2 行新增冲突、2 行已有重复、3 行被拒绝，其余 2 行各自首次出现。示例先输出冲突再输出拒绝原因，两个数组分别按行排序。
 
 ```text
 row 2 | '1' -> 1 | new | first integer at row 1 '01'
@@ -73,7 +104,9 @@ row 5 | qty (#3) | missing_cell | row ends before this column
 
 ### 与上一轮的差别
 
-历史上先有 12 个库测试和 1 个订单测试，加入快速开始后为 14 项。整数键预览新增 6 个库测试和 1 个示例回归，当前共 21 项。浏览器单文件只覆盖最早的 13 项。
+历史上先有 12 个库测试和 1 个订单测试，加入快速开始后为 14 项。整数键预览新增 6 个库测试和 1 个示例回归，到 `954f79d` 为 21 项。JSON 输入再增加 8 个库测试和 1 个示例回归，当前共 30 项。浏览器单文件只覆盖最早的 13 项。
+
+整数键开发期间，选择单个测试文件时最初只指定 `--file` 缺少包名，CLI 返回 2，未运行用例。改用 `moon test --frozen --package local/cellcheck --file integer_key_test.mbt --verbose` 后，6 个整数键库测试均通过。
 
 ## 工具来源与校验
 
@@ -118,14 +151,14 @@ Windows 压缩包未内置标准库。只读查看[官方安装脚本](https://c
 
 ### 当前单文件的本地复验
 
-本轮因共享的单元格检查函数现在返回已解析整数，在根目录执行 `pwsh -NoProfile -File .\scripts\tour.ps1 -Write` 及 `pwsh -NoProfile -File .\scripts\tour.ps1`，均退出 0，13 项、68 处断言同步。生成器只针对基础校验与订单演示，不包含快速开始和整数键预览。以下为当前单文件摘要。
+整数键开发期间，因共享的单元格检查函数改为返回已解析整数，在根目录执行 `pwsh -NoProfile -File .\scripts\tour.ps1 -Write` 及 `pwsh -NoProfile -File .\scripts\tour.ps1`，均退出 0。JSON 开发期间只复跑了不带 `-Write` 的一致性检查，退出 0，13 项、68 处断言同步。生成器只针对基础校验与订单演示，不包含快速开始、整数键预览和 JSON 入口。以下为当前单文件摘要。
 
 ```text
 DDF6A79E04402230369B818501BF1E3C394DD22B72A14266244B9029869B565E  smoke/tour.mbt.txt
 4895E1F8FF8A753B371869A918EE948EFAD557B8F69BC0AAAB3326A5CE5D67C8  smoke/boundaries.mbt.txt
 ```
 
-将两份当前文件原样复制为临时 `.mbt`，本地执行 `moon run --frozen .tools/tmp/tour.mbt` 和 `moon run --frozen .tools/tmp/boundaries.mbt`。两者均退出 0，分别得到 `SMOKE MATCH` 和 `TOTAL 13/13 passed`，临时源文件已移除。CLI 对独立 `.mbt` 文件提示已弃用，建议使用 `.mbtx`。该提示只出现在额外的单文件验证中。更新后的单文件未重新在浏览器中运行。
+此前将两份当前文件原样复制为临时 `.mbt`，本地执行 `moon run --frozen .tools/tmp/tour.mbt` 和 `moon run --frozen .tools/tmp/boundaries.mbt`。两者均退出 0，分别得到 `SMOKE MATCH` 和 `TOTAL 13/13 passed`，临时源文件已移除。CLI 对独立 `.mbt` 文件提示已弃用，建议使用 `.mbtx`。该提示只出现在额外的单文件验证中。更新后的单文件未重新在浏览器中运行。
 
 ### 逐项测试如何生成
 

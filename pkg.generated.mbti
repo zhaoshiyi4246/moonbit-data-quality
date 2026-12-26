@@ -1,14 +1,30 @@
 // Generated file, DON'T EDIT IT
 package "local/cellcheck"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 pub fn audit_integer_key(Array[String], Array[Array[String]], String) -> IntegerKeyAudit
 
 pub fn column(String, Kind, required? : Bool, unique? : Bool) -> Column
 
+pub fn parse_json_table(String) -> JsonTable raise JsonTableError
+
 pub fn validate(Array[String], Array[Array[String]], Array[Column]) -> Array[Diagnostic]
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror JsonTableError {
+  InvalidJson(String)
+  ExpectedObject
+  MissingField(String)
+  UnexpectedField(String)
+  ExpectedArray(String)
+  ExpectedString(String)
+}
+pub fn JsonTableError::describe(Self) -> String
 
 // Types and methods
 pub struct Column {
@@ -44,6 +60,11 @@ pub struct IntegerKeyAudit {
   column_index : Int32?
   issues : Array[Diagnostic]
   conflicts : Array[IntegerConflict]
+}
+
+pub struct JsonTable {
+  headers : Array[String]
+  rows : Array[Array[String]]
 }
 
 pub(all) enum Kind {

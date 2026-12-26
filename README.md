@@ -1,6 +1,6 @@
 # Cellcheck · 表格单元格校验
 
-Cellcheck 是一个 MoonBit 本地原型，按列名校验已解析的字符串表格，返回位置、原值、规则和原因。对准备转成整数的标识符列，还可以[预览转换带来的冲突](integer_key.mbt)。例如 `01` 和 `1` 按原文互异，转成整数后都等于 1。
+Cellcheck 是一个 MoonBit 本地原型，能从[约定格式的 JSON 文本](json_table.mbt)或已有字符串数组取得表格，按列名校验并返回位置、原值、规则和原因。对准备转成整数的标识符列，还可以[预览转换带来的冲突](integer_key.mbt)。例如 `01` 和 `1` 按原文互异，转成整数后都等于 1。
 
 ## 离线快速开始
 
@@ -48,6 +48,56 @@ row 2 | state (#1) | enum | expected one of [new, paid]
 
 第 2 列 `qty` 的规则先声明，所以先输出。整数解析失败会跳过范围检查。把第二行改成 `["paid", "10"]` 后，预期没有诊断。示例只打印结果，发现数据问题也正常退出。集成时应检查返回数组，不能用示例的退出码判断数据是否合格。
 
+## 从 JSON 文本读入表格
+
+调用 `@cellcheck.parse_json_table(text)`，传入一个 MoonBit `String`。下例的 `id` 要求原文唯一，`qty` 要求为 1 到 10 的整数。规则由调用方提供，JSON 只传数据。
+
+```json
+{"headers":["id","qty"],"rows":[["01","3"],["1","2.5"],["01"]]}
+```
+
+- 根对象必须恰好有 `headers` 和 `rows` 两个字段，名称区分大小写，顺序不限。拒绝重复对象键，包括转义解码后重名的键。
+- `headers` 是字符串数组，`rows` 是数组，每一行也是字符串数组。两者都可为空。保留重名表头、空行、短行和多余单元格，交给下游规则处理。
+- 每个表头和单元格都必须是 JSON 字符串，即使位于未声明的列或超出表头宽度。`"01"`、`"1"`、`""`、`"null"` 都是文本。数字、布尔值、`null`、对象和数组均不能充当单元格。
+- 原文指 JSON 解码后的字符串。保留空白、前导零和大小写，不做 Unicode 归一化。`"\\n"` 解码为反斜杠和字母 n，`"\n"` 解码为换行。不同的转义写法可能得到相同的字符串。
+
+[可运行示例](cmd/json_table/main.mbt)用下面的函数接收文本。解析成功后也可以把 `table.headers`、`table.rows` 和列名传给 `@cellcheck.audit_integer_key`。
+
+```moonbit
+fn check_orders(text : String) -> Array[String] {
+  let table = @cellcheck.parse_json_table(text) catch {
+    err => return ["input | \{err.describe()}"]
+  }
+  let issues = @cellcheck.validate(table.headers, table.rows, [
+    @cellcheck.column("id", Text, required=true, unique=true),
+    @cellcheck.column("qty", IntRange(1, 10), required=true),
+  ])
+  issues.map(issue => issue.describe())
+}
+```
+
+运行 `moon run --frozen cmd/json_table`。在已备好 `.tools/` 的 Windows 工作区可用 `pwsh -NoProfile -File .\scripts\check-local.ps1 -JsonTable`。示例使用上面的内置文本，输出如下。
+
+```text
+row 2 | qty (#2) | integer | expected [+-]?[0-9]+
+row 3 | id (#1) | unique | first seen at row 1
+row 3 | qty (#2) | missing_cell | row ends before this column
+```
+
+### 解析错误
+
+签名为 `parse_json_table(String) -> JsonTable raise JsonTableError`。先解析整个文档，再检查必需字段、额外字段、表头及各行。遇到首个错误就抛出异常，不返回部分表格。调用方可匹配以下错误，或用 `err.describe()` 显示说明。
+
+| 错误 | 含义 |
+| --- | --- |
+| `InvalidJson(reason)` | 标准库拒绝输入，如语法错误、尾随内容、非法转义或重复键。说明文字由标准库提供，可能含输入片段 |
+| `ExpectedObject` | 根值必须是一个对象 |
+| `MissingField(name)`、`UnexpectedField(name)` | 缺少必需字段或存在额外字段，附解码后的字段名 |
+| `ExpectedArray(path)` | `headers`、`rows` 或某一行不是数组 |
+| `ExpectedString(path)` | 某个表头或单元格不是字符串 |
+
+结构错误路径中的数组下标从 **0** 开始。把示例中第二行的 `"2.5"` 改为数字 `2.5`，会得到 `ExpectedString("$.rows[1][1]")`，不会进入整数校验。解析成功后的表格诊断仍从 **1** 开始计行、计列。
+
 ## 整数键转换预览
 
 运行 `moon run --frozen cmd/key_audit`，或在有本地工具目录的工作区运行 `pwsh -NoProfile -File .\scripts\check-local.ps1 -KeyAudit`。[示例](cmd/key_audit/main.mbt)传入一列 `id`，依次是 `"01"`、`"1"`、`"01"`、`""`、`"02"`、`"+1"`、`"+1"`、`"?"`、`"2147483648"`。
@@ -75,9 +125,9 @@ row 9 | id (#1) | overflow | outside signed 32-bit range
 
 只模拟 ASCII 有符号十进制到 32 位整数的转换，`-0`、`+0` 和 `0` 得到同一整数。需要同时查看 `issues` 和 `conflicts`。遇到冲突不代表业务上应当合并，更不能只数不同整数就推断丢失了多少条业务记录。
 
-## 复现测试和三个示例
+## 复现测试和四个示例
 
-在有本地工具目录的 Windows 工作区，[脚本](scripts/check-local.ps1)核对工具摘要，执行严格检查、测试、构建和三个示例。脚本核对快速开始源码及两个示例的实际输出与上面的代码块是否一致。JS 运行另需 PATH 中已有 Node.js。
+在有本地工具目录的 Windows 工作区，[脚本](scripts/check-local.ps1)核对工具摘要，执行严格检查、测试、构建和四个示例。脚本核对快速开始源码及上面三个示例的实际输出与文档是否一致。JS 运行另需 PATH 中已有 Node.js。
 
 ```powershell
 pwsh -NoProfile -File .\scripts\check-local.ps1
@@ -93,14 +143,15 @@ moon test --frozen --target wasm
 moon build --frozen --target wasm
 moon run --frozen --target wasm cmd/quickstart
 moon run --frozen --target wasm cmd/key_audit
+moon run --frozen --target wasm cmd/json_table
 moon run --frozen --target wasm cmd/demo
 ```
 
-[订单示例](cmd/demo/main.mbt)使用 5 行合成数据，另覆盖缺列、短行、必填、溢出、范围和重复来源。测试包括[基础校验](cellcheck_test.mbt)、[整数键审查](integer_key_test.mbt)以及[快速开始](cmd/quickstart/quickstart_wbtest.mbt)、[转换示例](cmd/key_audit/key_audit_wbtest.mbt)和[订单示例](cmd/demo/demo_wbtest.mbt)的输出回归。工具版本、后端、运行结果与单文件验证的区别见[验证记录](VERIFICATION.md)。
+[订单示例](cmd/demo/main.mbt)使用 5 行合成数据，另覆盖缺列、短行、必填、溢出、范围和重复来源。测试包括[基础校验](cellcheck_test.mbt)、[整数键审查](integer_key_test.mbt)、[JSON 输入](json_table_test.mbt)以及[快速开始](cmd/quickstart/quickstart_wbtest.mbt)、[转换示例](cmd/key_audit/key_audit_wbtest.mbt)、[JSON 示例](cmd/json_table/json_table_wbtest.mbt)和[订单示例](cmd/demo/demo_wbtest.mbt)的输出回归。工具版本、后端、运行结果与单文件验证的区别见[验证记录](VERIFICATION.md)。
 
 ## 公开接口
 
-[api.mbt](api.mbt) 定义基础校验，[integer_key.mbt](integer_key.mbt) 定义键转换预览，编译器生成的[公开接口清单](pkg.generated.mbti)便于审阅。这里的“原文”指解析器交付的单元格字符串，无法还原文件中的引号、转义或物理行号。
+[api.mbt](api.mbt) 定义基础校验，[json_table.mbt](json_table.mbt) 定义 JSON 表格输入，[integer_key.mbt](integer_key.mbt) 定义键转换预览。完整签名见编译器生成的[公开接口清单](pkg.generated.mbti)。这里的“原文”指解析器交付的单元格字符串，无法还原文件中的引号、转义或物理行号。
 
 - `column(name, kind, required=false, unique=false) -> Column` 为一个列名指定一种 `Kind`，另可要求非空和唯一。
 - `validate(headers, rows, schema) -> Array[Diagnostic]` 接收 `Array[String]`、`Array[Array[String]]` 和 `Array[Column]`。空结果表示所声明的检查没有发现问题。调用不修改输入。
@@ -132,9 +183,9 @@ moon run --frozen --target wasm cmd/demo
 
 ## 能力限制
 
-- **输入** 仅支持已解析的字符串数组。没有 CSV 读写、通用文件命令行入口或数据库 NULL 类型。示例中的行号不能直接当作源文件行号。
+- **输入** 仅支持已有字符串数组和上述 JSON 文本格式。没有 JSONL、对象行、JSON 规则配置、CSV 读写、文件或标准输入命令行入口。示例中的行号不能直接当作源文件行号。
 - **规则** 仅检查已声明的列，不能用来保证整张表列数一致。没有类型推断、浮点或日期校验、跨列关系、自动修复和缺失值填补。
-- **规模** 所有输入行、诊断和去重键驻留内存，未实现流式处理或错误条数上限。[整数解析](decimal.mbt)逐字符扫描，枚举逐项查找。没有大表性能基准。
+- **规模** JSON 入口先把整段文本解析为内存中的 JSON 值，再构造表格。所有输入行、诊断和去重键驻留内存，未实现流式处理，也未设置输入大小或校验错误条数上限。[整数解析](decimal.mbt)逐字符扫描，枚举逐项查找。没有大表性能基准。
 - **验证范围** 目标环境为 Windows x64 上的 Wasm 和 Node.js 下的 JS 调试构建。没有浏览器界面、原生后端或发布构建验证。
 
 ## 参赛前的判断

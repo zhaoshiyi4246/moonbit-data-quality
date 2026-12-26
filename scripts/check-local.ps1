@@ -3,6 +3,7 @@
 param(
     [Parameter(ParameterSetName='Quickstart')][switch]$Quickstart,
     [Parameter(ParameterSetName='KeyAudit')][switch]$KeyAudit,
+    [Parameter(ParameterSetName='JsonTable')][switch]$JsonTable,
     [ValidateSet('wasm','js')][string]$Target = 'wasm'
 )
 $ErrorActionPreference = 'Stop'
@@ -37,8 +38,12 @@ try {
     if ($Target -eq 'js' -and !(Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue)) {
         throw 'The JS target needs an existing Node.js runtime on PATH.'
     }
-    if ($Quickstart -or $KeyAudit) {
-        $example = if ($Quickstart) { 'cmd/quickstart' } else { 'cmd/key_audit' }
+    $example = switch ($PSCmdlet.ParameterSetName) {
+        'Quickstart' { 'cmd/quickstart' }
+        'KeyAudit'   { 'cmd/key_audit' }
+        'JsonTable'  { 'cmd/json_table' }
+    }
+    if ($example) {
         & $moon run --frozen --target $Target $example
         if ($LASTEXITCODE) { throw "moon run $example failed" }
         return
@@ -57,7 +62,7 @@ try {
     $source = (Get-Content -LiteralPath cmd/quickstart/main.mbt -Raw -Encoding utf8).Replace("`r`n", "`n").TrimEnd()
     $sourceBlock = @('```moonbit', $source, '```') -join "`n"
     if (!$readme.Contains($sourceBlock)) { throw 'Quickstart source differs from README.md' }
-    foreach ($example in 'cmd/quickstart','cmd/key_audit','cmd/demo') {
+    foreach ($example in 'cmd/quickstart','cmd/key_audit','cmd/json_table','cmd/demo') {
         $lines = @(& $moon run --frozen --target $Target $example)
         if ($LASTEXITCODE) { throw "moon run $example failed" }
         $lines

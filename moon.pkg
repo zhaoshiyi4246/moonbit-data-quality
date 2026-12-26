@@ -1,1 +1,3 @@
-// The library uses only the built-in prelude.
+import {
+  "moonbitlang/core/json",
+}
