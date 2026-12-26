@@ -6,7 +6,7 @@ Cellcheck 是一个 MoonBit 表格校验库原型。它从[约定格式的 JSON 
 
 ## 离线快速开始
 
-在已有 MoonBit 工具链及标准库的环境中，进入项目根目录运行 `moon run --frozen cmd/quickstart`。示例内置数据，无需下载第三方包。[模块名](moon.mod) `local/cellcheck` 用于本地构建，五个示例均直接导入同一模块。JSON 入口要求标准库的 `@json.parse` 支持 `reject_duplicate_keys`，已测试的版本见[验证记录](VERIFICATION.md)。
+在已有 MoonBit 工具链及标准库的环境中，进入项目根目录运行 `moon run --frozen cmd/quickstart`。示例内置数据，无需下载第三方包。[模块名](moon.mod) `local/cellcheck` 用于本地构建，`cmd/` 下的五个示例都属于该模块。另有一个[独立消费者模块](examples/consumer/main.mbt)展示跨模块调用。JSON 入口要求标准库的 `@json.parse` 支持 `reject_duplicate_keys`，已测试的版本见[验证记录](VERIFICATION.md)。
 
 本地 Windows x64 工作区还可使用下面的 PowerShell 7 命令。它需要预先准备在 `.tools/moon` 的工具链、标准库和 `.tools/` 下的官方校验清单。脚本只在当前进程内配置工具路径，退出时恢复环境。
 
@@ -163,6 +163,7 @@ test "one unique key can change spelling without a collision" {
 
 - **差异明细**　`differences` 按行序记录原文与规范文本不同的每一次出现。每条包含从 1 开始的 `row` 和物理列号 `column_index`、列名 `column`、原文 `raw`、整数 `value` 与规范文本 `canonical`。差异本身不属于错误，预览不会修改或修复输入。
 - **独立上限**　`difference_count` 为全部差异行数。默认最多保留前 100 条明细，`limit` 为非正数时只统计差异。只要有差异明细被省略，`differences_truncated` 就为真。完整的 `audit.issues` 和 `audit.conflicts` 始终保留。预览仍扫描整列，上限不约束总内存或原文长度。
+- **预览不脱敏**　`preview_integer_roundtrip(..., limit=0)` 只清空返回的差异明细。`preview.audit.issues` 中的 `actual`、`preview.audit.conflicts` 中的 `raw` 和 `first_raw` 仍可能保留原文。只需要计数时请单独读取计数，不要直接记录整个预览。
 - **JSON 版本 1 保持不变**　`@cellcheck.report_json(IntegerKey(preview.audit), limit=3)` 仍只在错误和冲突间共享 3 条额度。差异明细及其计数不进入 JSON，也不影响报告的 `truncated`。需要差异的 MoonBit 调用方直接读取预览结果。
 
 这里模拟的是已解码字符串经有符号 32 位整数再写回十进制文本的过程，不涉及 CSV 读取、类型推断或自动修复。示例使用合成数据，尚无真实用户需求证据。
@@ -230,18 +231,39 @@ fn id_report(text : String) -> String {
 - **转义和隐私**　标准库处理双引号、反斜杠和控制字符。用 JSON 解析器解码一次即可取得原字符串。截断不提供脱敏。`actual`、`raw` 和 `first_raw` 都可能泄露原文。上例第 1 行没有独立明细，原值 `"01"` 仍出现在第 2 行冲突的 `first_raw` 中。即使 `limit=0`，审计仍保留列名，输入错误仍会包含字段名或说明。枚举候选也可能出现在诊断说明中。记录日志或转发前请检查敏感内容。
 - **稳定性**　先识别数字 `version` 和字符串 `kind`。版本 1 约定上述字段的名称、类型、空值语义、分类代码和数组顺序。调用方应容忍新增字段，遇到未知版本应显式处理。请按 `rule`、`code` 或 `is_new` 分支，避免依赖 `reason` 的措辞、对象键顺序、空白或转义拼写。
 
-## 复现测试和五个示例
+## 从另一个模块决定是否接收编号
 
-在有本地工具目录的 Windows 工作区，[脚本](scripts/check-local.ps1)核对工具摘要，执行严格检查、测试、构建和五个示例。脚本比对快速开始源码及三个文本示例的文档输出，另用 [JSON 样例检查](scripts/report-example.ps1)将单行报告与上面的完整对象逐项比对，再运行[正反例测试](scripts/test-report-example.ps1)。JS 运行另需 PATH 中已有 Node.js。
+[调用方示例](examples/consumer/main.mbt)在独立模块 `local/id_review` 中读取合成 JSON 表格。它用 `preview_integer_roundtrip(..., limit=0)` 检查固定的 `id` 列，再用 `report_json(IntegerKey(preview.audit), limit=0)` 输出审计摘要。两个上限各管一处，调用方只输出决定、差异计数和固定列名的摘要。
 
-固定样例检查要求字段集合、JSON 类型、值、数组长度和顺序一致，拒绝重复键。样例中的数字均按 32 位整数字面量检查，`1.0` 不通过。对象键顺序、行内空白和等价字符串转义可变化。这项回归检查会比对 `reason` 等具体文本，只适用于此样例。`-JsonReport` 快捷命令只运行示例并输出原始报告，完整检查请使用下面的命令。
+在已配置好本地 MoonBit 和标准库的环境中，从仓库根目录运行以下命令。
+
+```sh
+moon -C examples/consumer run --frozen --target wasm .
+moon -C examples/consumer run --frozen --target js .
+```
+
+内置编号为 `"06073"` 和 `"8"`。第一行输出 `review | changed=1`，第二行是版本 1 的 JSON 审计摘要。错误和冲突总数均为 0，`truncated=false`，因为此报告不包含往返差异。
+
+| 示例决定 | 条件 |
+| --- | --- |
+| `blocked` | JSON 表格无效、无法绑定唯一的 `id` 列、存在整数错误或键冲突。输入解析失败时只输出固定提示，不转发错误原文 |
+| `review` | 审计没有错误和冲突，但至少一个编号写回后文本改变 |
+| `pass` | 审计没有错误和冲突，且编号写回后文本不变。只要表头有效，零行也会通过 |
+
+这些是示例调用方的选择，库不会自动接受、拒绝或修复数据。[消费者模块](examples/consumer/moon.mod)通过[局部工作区](examples/moon.work)使用当前检出的库源代码。这里验证本地模块间的导入和调用，不涉及注册表发布或安装。
+
+## 复现测试和示例
+
+在有本地工具目录的 Windows 工作区，[脚本](scripts/check-local.ps1)核对工具摘要，对主模块和消费者分别执行严格检查、测试、构建并运行示例。脚本比对快速开始源码及三个文本示例的文档输出，另用 [JSON 样例检查](scripts/report-example.ps1)将单行报告与上面的完整对象逐项比对，再运行[正反例测试](scripts/test-report-example.ps1)。最后核对消费者的两行输出，包括完整的 JSON 摘要。JS 运行另需 PATH 中已有 Node.js。
+
+固定样例检查要求字段集合、JSON 类型、值、数组长度和顺序一致，拒绝重复键。样例中的数字均按 32 位整数字面量检查，`1.0` 不通过。对象键顺序、行内空白和等价字符串转义可变化。这项回归检查会比对 `reason` 等具体文本，只适用于固定示例。`-JsonReport` 快捷命令只运行示例并输出原始报告，完整检查请使用下面的命令。
 
 ```powershell
 pwsh -NoProfile -File .\scripts\check-local.ps1
 pwsh -NoProfile -File .\scripts\check-local.ps1 -Target js
 ```
 
-在已配置 MoonBit 的环境中，以下命令直接使用 Wasm 后端。验证 JS 时，将各行的 `--target wasm` 换为 `--target js`。
+在已配置 MoonBit 的环境中，以下命令验证主模块的 Wasm 后端。验证 JS 时，将各行的 `--target wasm` 换为 `--target js`。
 
 ```sh
 moon version
@@ -294,7 +316,7 @@ moon run --frozen --target wasm cmd/demo
 - **输入** 仅支持已有字符串数组和上述 JSON 文本格式。没有 JSONL、对象行、JSON 规则配置、CSV 读写、文件或标准输入命令行入口。示例中的行号不能直接当作源文件行号。
 - **规则** 仅检查已声明的列，不能用来保证整张表列数一致。没有类型推断、浮点或日期校验、跨列关系、自动修复和缺失值填补。
 - **规模** JSON 入口先把整段文本解析为内存中的 JSON 值，再构造表格。所有输入行、诊断和去重键驻留内存，往返预览和 JSON 报告的 `limit` 分别限制预览保留的差异条数和报告导出的错误与冲突总条数。未实现流式处理，也未设置输入大小或校验错误条数上限。[整数解析](decimal.mbt)逐字符扫描，枚举逐项查找。没有大表性能基准。
-- **验证范围** Windows x64 上的 Wasm 和 JS（Node.js）调试构建均通过同一套 49 项测试，包括 44 项库测试和 5 项示例回归。脚本的 2 个正例、30 个负例另计。早期浏览器单文件结果仅覆盖基础规则和订单示例。未验证浏览器集成、原生后端、发布构建或真实业务数据。
+- **验证范围** Windows x64 上的 Wasm 和 JS（Node.js）调试构建均通过主模块同一套 50 项测试，包括 45 项库测试和 5 项示例回归。独立消费者的 [3 项测试](examples/consumer/consumer_wbtest.mbt)也分别通过。脚本的 2 个正例、30 个负例另计。早期浏览器单文件结果仅覆盖基础规则和订单示例。未验证浏览器集成、原生后端、发布构建或真实业务数据。
 
 ## 来源与许可
 

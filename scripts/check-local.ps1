@@ -60,6 +60,7 @@ try {
     if ($LASTEXITCODE) { throw 'moon build failed' }
 
     # Compare text examples literally. JSON object member order is not significant.
+    . (Join-Path $PSScriptRoot 'report-example.ps1')
     $readme = (Get-Content -LiteralPath README.md -Raw -Encoding utf8).Replace("`r`n", "`n")
     $source = (Get-Content -LiteralPath cmd/quickstart/main.mbt -Raw -Encoding utf8).Replace("`r`n", "`n").TrimEnd()
     $sourceBlock = @('```moonbit', $source, '```') -join "`n"
@@ -68,7 +69,6 @@ try {
         $lines = @(& $moon run --frozen --target $Target $example)
         if ($LASTEXITCODE) { throw "moon run $example failed" }
         if ($example -eq 'cmd/json_report') {
-            . (Join-Path $PSScriptRoot 'report-example.ps1')
             Assert-JsonReportExample (Get-JsonReportExample $readme) $lines
             & (Join-Path $PSScriptRoot 'test-report-example.ps1')
         } elseif ($example -ne 'cmd/demo') {
@@ -78,6 +78,31 @@ try {
         $lines
         if ($example -ne 'cmd/demo') { Write-Output "$example stdout matches README.md." }
     }
+
+    # The separate workspace resolves the dependency to this checkout.
+    # Select just the consumer package so root tests are not counted twice.
+    Write-Output 'Checking local/id_review as a separate module.'
+    $consumer = 'examples/consumer'
+    & $moon -C $consumer check --frozen --target $Target --deny-warn --no-mbti .
+    if ($LASTEXITCODE) { throw 'Consumer check failed' }
+    & $moon -C $consumer test --frozen --target $Target .
+    if ($LASTEXITCODE) { throw 'Consumer tests failed' }
+    & $moon -C $consumer build --frozen --target $Target .
+    if ($LASTEXITCODE) { throw 'Consumer build failed' }
+    $outputLines = @(& $moon -C $consumer run --frozen --target $Target .)
+    if ($LASTEXITCODE) { throw 'Consumer run failed' }
+    if ($outputLines.Count -ne 2 -or $outputLines[0] -cne 'review | changed=1') {
+        throw 'Expected a review decision and one JSON summary'
+    }
+    $summary = @'
+{
+  "version": 1, "kind": "integer_key", "column": "id", "column_index": 1,
+  "issue_count": 0, "conflict_count": 0, "truncated": false,
+  "issues": [], "conflicts": []
+}
+'@
+    Assert-JsonReportExample $summary @($outputLines[1])
+    $outputLines
 } finally {
     Pop-Location
     foreach ($name in $saved.Keys) {

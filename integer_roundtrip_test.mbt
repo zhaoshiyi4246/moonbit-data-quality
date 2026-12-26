@@ -139,6 +139,46 @@ test "only the difference details are capped by default, even for repeated text"
 }
 
 ///|
+test "both scan paths retain the complete mixed audit even at zero preview limit" {
+  let headers = ["tag", "id"]
+  let rows = [
+    ["a", "06073"], ["b", "private-note"], ["c", "+6073"], ["d"],
+    ["e", "-0"], ["f", "2147483648"], ["g", "+6073"], ["h", ""],
+    ["i", "0"], ["j", "06073"], ["k", "7"],
+  ]
+  // Both APIs share a scan. Check all public fields against hand-labelled
+  // rows without using either API or the JSON encoder to compute expectations.
+  fn check_mixed(audit : @cellcheck.IntegerKeyAudit) -> Unit raise {
+    assert_eq((audit.column, audit.column_index), ("id", Some(2)))
+    assert_eq(audit.issues.map(d => (
+      d.row, d.column, d.column_index, d.rule, d.reason, d.actual, d.first_row,
+    )), [
+      (Some(2), "id", Some(2), "integer", "expected [+-]?[0-9]+", Some("private-note"), None),
+      (Some(4), "id", Some(2), "missing_cell", "row ends before this column", None, None),
+      (Some(6), "id", Some(2), "overflow", "outside signed 32-bit range", Some("2147483648"), None),
+      (Some(8), "id", Some(2), "required", "empty string", Some(""), None),
+    ])
+    assert_eq(audit.conflicts.map(c => (
+      c.row, c.raw, c.value, c.first_row, c.first_raw, c.first_exact_row, c.is_new(),
+    )), [
+      (3, "+6073", 6073, 1, "06073", None, true),
+      (7, "+6073", 6073, 1, "06073", Some(3), false),
+      (9, "0", 0, 5, "-0", None, true),
+      (10, "06073", 6073, 1, "06073", Some(1), false),
+    ])
+  }
+  check_mixed(@cellcheck.audit_integer_key(headers, rows, "id"))
+  for limit in [0, 2, 5] {
+    let preview = @cellcheck.preview_integer_roundtrip(headers, rows, "id", limit~)
+    check_mixed(preview.audit)
+    assert_eq(preview.difference_count, 5)
+    assert_eq(preview.differences_truncated, limit < 5)
+    let changed_rows = [1, 3, 5, 7, 10]
+    assert_eq(preview.differences.map(d => d.row), changed_rows[:limit].to_owned())
+  }
+}
+
+///|
 test "preview truncation and the version 1 JSON record budget are independent" {
   let rows = [["01"], ["?"], ["1"], [""], ["+1"], ["+1"], ["02"]]
   let original = @cellcheck.audit_integer_key(["id"], rows, "id")

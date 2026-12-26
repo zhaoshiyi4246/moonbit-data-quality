@@ -23,6 +23,8 @@ pub struct IntegerRoundtripPreview {
 /// Compare every accepted cell with its decimal spelling, independently
 /// of conflicts. Keep the first limit differences in input order. A
 /// nonpositive limit still counts all differences and returns the full audit.
+/// Even at limit=0, issues may include actual text and conflicts retain raw
+/// and first_raw. Do not log the whole preview as a redacted summary.
 pub fn preview_integer_roundtrip(
   headers : Array[String],
   rows : Array[Array[String]],

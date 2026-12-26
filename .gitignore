@@ -1,4 +1,5 @@
 /_build/
+/examples/_build/
 /target/
 /.mooncakes/
 /.tools/
