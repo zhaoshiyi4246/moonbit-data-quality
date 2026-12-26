@@ -1,46 +1,54 @@
-# 生态核查与许可说明
+# Cellcheck 的来源、依赖与许可
 
-## 重叠有多大
+## 项目内容
 
-**基础规则重叠明显。** 如果目标只是检查缺列、空值、范围和重复，现有工具已覆盖相当一部分需求。单凭字符串输入或返回错误位置，也不足以证明有新的能力。这里保留一个可单独评估的组合，便于判断是否值得继续做独立库。
+Cellcheck 使用 AI 辅助编写 MoonBit 代码、测试、示例、PowerShell 脚本和文档。表格、订单、编号及边界用例均为合成数据。快速开始与回归测试共用本项目的两行字符串样本。
 
-以下依据为只读查阅的指定版本 Mooncakes 文档。比较的是公开签名、说明与本项目的实现，未运行对方包，也未用相同样本做对照实验。
+- [列规则和诊断](api.mbt)、[表头绑定与逐格校验](validate.mbt)、[十进制整数解析](decimal.mbt)和[整数键审查](integer_key.mbt)在项目内实现。
+- [JSON 表格入口](json_table.mbt)调用标准库解析 JSON，启用 `reject_duplicate_keys=true`。Cellcheck 检查字段、数组和字符串类型，提供错误路径，保留解码后的字符串与各行宽度。
+- 各包的 `pkg.generated.mbti` 由 MoonBit 工具生成，列出公开接口。[单文件生成脚本](scripts/tour.ps1)从本项目源码和测试生成 [tour](smoke/tour.mbt.txt) 和 [boundaries](smoke/boundaries.mbt.txt)。这两份文本仅覆盖基础规则和订单示例。
 
-| 核查项 | 公开文档可确认的能力 | 本原型的选择 |
-| --- | --- | --- |
-| 输入和用途 | [moon-missingness 0.3.1 README](https://mooncakes.io/docs/liuminyuan/moon-missingness@0.3.1) 主模型为 `Array[Array[Double?]]`，用 `None` 表达缺失，覆盖诊断、修复、CSV 准备和评估 | 接受表头与 `Array[Array[String]]`，保留单元格文本，区分短行和空串。没有填补和统计估计 |
-| 表头和规则 | [quality](https://mooncakes.io/docs/liuminyuan/moon-missingness@0.3.1/quality) 的 `check_columns` 检查请求的列，`check_schema` 比对表头，`check_range` 接收列号及两个 Double 界限，`check_unique` 接收列号和 Double 容差。前两者返回元组数组，后两者分别返回单个元组 | 按名称绑定指定列，允许重排和额外列。整数闭区间与逐字唯一性都输出 `Diagnostic` 数组，用原始列号和首次出现行定位 |
-| 错误坐标 | [frame](https://mooncakes.io/docs/liuminyuan/moon-missingness@0.3.1/frame) 的 `Frame` 含表头与可空数值矩阵。已有 `out_of_range_coordinates`、`missing_coordinates_in_column`、`duplicate_key_rows` 等定位接口 | 在同一结构中报告原文、行列、代码、原因及可选的首次重复来源。坐标定位本身有重叠 |
-| 字符串表格 | [csv](https://mooncakes.io/docs/liuminyuan/moon-missingness@0.3.1/csv) 也接收 `Array[Array[String]]`。`required_field_failures` 返回缺少必填字段的行，另有 `unique_value_count`、`deduplicate_rows` 等 | 逐列声明整数或精确枚举，逐单元区分格式、溢出和范围错误，保留有错误的输入行 |
-| 解析与类型 | [moonbitstack/mooncsv 0.3.0](https://mooncakes.io/docs/moonbitstack/mooncsv@0.3.0) 提供 CSV 记录、`StringRecord::fields`、`infer_column` 和 `infer_schema` | 由调用者交付字符串数组或指定格式的 JSON 文本，另行声明约束。没有 CSV 解析、类型推断或已验证的 mooncsv 适配器 |
+## 构建依赖与许可范围
 
-**可复核的切入点**　在[订单样本](cmd/demo/main.mbt)中，`01`、`1`、`01` 仅第三个与第一个原文相同。若事先把编号都转成数值 1，就无法从数值本身恢复拼写。数量 `2.5` 与 `2147483648` 分别得到整数语法和溢出诊断，状态 `NEW` 与 `new` 区分。用户反馈的[浏览器结果](VERIFICATION.md)覆盖了这个组合。
+[模块清单](moon.mod)没有声明第三方包依赖。四个示例的包配置仅导入本地模块 `local/cellcheck`。以下信息来自项目清单、源码、生成接口和本地验证环境。
 
-**未核实**　未逐一确认对方所有子包、版本及可组合的接口，尤其没有实测空白处理、重复表头、容差算法、序号起点或诊断顺序。无法据此断言对方缺少等价的字符串规则、枚举、首次重复来源或组合诊断。也没有完成全生态查重、性能比较或赛事资格审查。若独立项目的价值取决于这些差异，宜先用同一份合成表做对照，再决定单独维护还是与现有库协作。
+| 组件 | 用途与依据 |
+| --- | --- |
+| MoonBit 标准库 | [根包配置](moon.pkg)显式导入 `moonbitlang/core/json`。[公开接口](pkg.generated.mbti)中 `JsonTableError` 派生的 `Debug` 引用 `moonbitlang/core/debug`。其他基础类型和常用操作使用标准库预置接口 |
+| 验证使用的标准库版本 | [moonbitlang/core 0.1.20261223+59b6157b9](https://mooncakes.io/docs/moonbitlang/core@0.1.20261223+59b6157b9)。标准库归档中的 `moon.mod` 标注 Apache-2.0，归档另含 `LICENSE` 和 `NOTICE`。开发时查阅了 `json/pkg.generated.mbti`、`json/parse.mbt`、`json/types.mbt` 等文件，核对重复键、转义和解析错误行为 |
+| 构建与运行工具 | 使用 [MoonBit Windows 工具链](https://www.moonbitlang.com/download/)。[本地检查脚本](scripts/check-local.ps1)使用 PowerShell 7，JS 运行需要 Node.js。工具版本、归档来源和校验值见[验证记录](VERIFICATION.md) |
 
-## 尚未独立核验的同类工作
+贡献者有权授权的项目内容采用 [MIT 许可证](LICENSE)，署名为 `Copyright (c) 2026 Cellcheck contributors`。本仓库不随附工具链、标准库源码、第三方包、编译后的程序或构建缓存。项目许可不改变外部软件、参考文档和其他作者作品的权利归属或许可。若另行分发包含标准库或其他组件的构建产物，需单独核对所含组件的许可和声明。
 
-以下来自用户提供的文档摘要。本轮全程离线，未重新查阅原文、安装相关项目或运行对照实验。
+## 开发参考
 
-| 线索 | 用户转述的范围 | 不能据此推出 |
-| --- | --- | --- |
-| MoonVerity | CSV、JSONL 数据合约和 CLI | 其他工具没有合约校验 |
-| MoonFriction | Frictionless Schema、约束和跨表检查 | 增加更多普通规则足以体现差异 |
-| CSV Workbench | 浏览器本地离线校验 | 浏览器离线校验是空白，或 Node.js 测试已经证明浏览器可用 |
-| ArnIO issue #858 | CSV 版本结构与统计漂移，问题已关闭并关联实现 | 仍有一个未解决的需求，或已经验证了当前方向的市场需求 |
-| MoonBit ExportDrift 0.8.0 | README 声明表头契约、兼容性差异、批处理和标准化 | 标准化、版本比较或转换前后分析无人实现 |
+早期开发记录列出的官方资料包括[语言基础](https://docs.moonbitlang.com/en/stable/language/fundamentals.html)、[包与可见性](https://docs.moonbitlang.com/en/stable/language/packages.html)、[模块配置](https://docs.moonbitlang.com/en/stable/toolchain/moon/module.html)、[包配置](https://docs.moonbitlang.com/en/stable/toolchain/moon/package.html)、[测试文档](https://docs.moonbitlang.com/en/stable/language/tests.html)和[内置 API](https://mooncakes.io/docs/moonbitlang/core/builtin)。外部链接保留供查阅，本次发布前审查全程离线，未重新核验页面内容或可用性。
 
-本项目实测的增量只相对于本地已有的逐字唯一性检查。给定一个字符串键列，模拟转为有符号 32 位整数，区分新写法带来的合并与已出现的相同原文，同时保留两类首行。见[实现](integer_key.mbt)与[对照测试](integer_key_test.mbt)。没有比较两个文件版本，没有统计漂移模型，未证明上述项目缺少等价功能。仍需用同样的输入和输出判据实测同类工具，并在获得授权后确认真实工作流是否需要这两种来源。
+文档组织参考了项目发起人对 MoonFrame 和 posoco 的概述，包括给出可复现的输入输出、把示例纳入回归测试、说明离线运行条件和能力边界。未独立核实这两个项目的版本或获奖情况。
 
-## 实现来源
+## 同类项目的文档线索
 
-- 快速开始和回归测试沿用本项目 README 原有的两行字符串样本。文档组织借鉴用户概述的 MoonFrame 和 posoco 做法，具体包括列出可复现的输入与输出、把示例纳入测试、说明离线运行条件和能力边界。本轮未联网核查这两个项目的版本或获奖情况。
-- 项目按本次需求在空目录内编写，使用 AI 编程辅助。订单和边界数据均为合成样本。未复制上述包的实现、测试或示例，未下载或引入其依赖。
-- 语法与包布局参照官方[语言基础](https://docs.moonbitlang.com/en/stable/language/fundamentals.html)、[包与可见性](https://docs.moonbitlang.com/en/stable/language/packages.html)、[模块配置](https://docs.moonbitlang.com/en/stable/toolchain/moon/module.html)、[包配置](https://docs.moonbitlang.com/en/stable/toolchain/moon/package.html)、[测试文档](https://docs.moonbitlang.com/en/stable/language/tests.html)和[内置 API](https://mooncakes.io/docs/moonbitlang/core/builtin)。
-- 本地验证使用[官网 Windows 工具链](https://www.moonbitlang.com/download/)及 [moonbitlang/core 0.1.20261223+59b6157b9](https://mooncakes.io/docs/moonbitlang/core@0.1.20261223+59b6157b9)。这两项仅置于被忽略的 `.tools/`，项目清单未添加第三方依赖。版本、下载来源和校验值见[验证记录](VERIFICATION.md)。
-- [JSON 表格入口](json_table.mbt)使用该本地标准库的 `moonbitlang/core/json`。离线查阅了 `.tools/moon/lib/core/json/` 下的 `pkg.generated.mbti`、`parse.mbt`、`types.mbt` 等文件，确认 `@json.parse` 的重复键选项、转义和错误行为。标准库负责 JSON 解析，本项目定义表格结构、类型检查和错误路径。[样本及测试](json_table_test.mbt)为合成数据，编写时使用 AI 辅助。没有引入第三方解析器，也未做 JSONL 或同类工具的对照实验。
-- [官方语言之旅](https://tour.moonbitlang.com/)说明交互示例在浏览器内编译到 JavaScript 并执行。这里记录的是用户手动运行的结果，未由助手向该页面提交项目或数据。
+下表整理早期查阅指定版本 Mooncakes 文档时的记录。两个模块页当时均标注 Apache-2.0。项目记录未显示引入这些项目的代码、示例或测试。未运行对方包或用相同样本做对照，无法据此判断它们是否具备等价能力。
 
-## 许可状态
+| 参考资料 | 当时记录的接口或范围 |
+| --- | --- |
+| [liuminyuan/moon-missingness 0.3.1](https://mooncakes.io/docs/liuminyuan/moon-missingness@0.3.1) | 主模型为 `Array[Array[Double?]]`，用 `None` 表达缺失，涉及诊断、修复、CSV 准备和评估 |
+| 该版本的 [quality](https://mooncakes.io/docs/liuminyuan/moon-missingness@0.3.1/quality) 和 [frame](https://mooncakes.io/docs/liuminyuan/moon-missingness@0.3.1/frame) | 列与表头检查、范围和唯一性检查，以及越界、缺值和重复键的定位 |
+| 该版本的 [csv](https://mooncakes.io/docs/liuminyuan/moon-missingness@0.3.1/csv) | 也接受字符串表格，列出 `required_field_failures`、`unique_value_count` 和 `deduplicate_rows` 等接口 |
+| [moonbitstack/mooncsv 0.3.0](https://mooncakes.io/docs/moonbitstack/mooncsv@0.3.0) | CSV 记录、`StringRecord::fields`、`infer_column` 和 `infer_schema` |
 
-moon-missingness 0.3.1 和 mooncsv 0.3.0 在上述 Mooncakes 模块页均标注 Apache-2.0。它们只作为调研来源，本项目未采用其代码或声明沿用其许可。项目自身的权利人署名和开源许可尚待维护者确认，当前没有授予对外使用的开源许可。公开前应确认署名、许可文本、模块元数据以及比赛对来源和 AI 辅助披露的要求。
+另有以下线索仅来自项目发起人提供的摘要，未独立查阅原文或实测。
+
+| 线索 | 摘要提到的内容 |
+| --- | --- |
+| MoonVerity | CSV、JSONL 数据合约和 CLI |
+| MoonFriction | Frictionless Schema、约束和跨表检查 |
+| CSV Workbench | 浏览器本地离线校验 |
+| ArnIO issue #858 | CSV 版本结构与统计漂移，摘要称该问题已关闭并关联实现 |
+| MoonBit ExportDrift 0.8.0 | 表头契约、兼容性差异、批处理和标准化 |
+
+## 验证能说明什么
+
+[整数键测试](integer_key_test.mbt)在同一组编号上对比 Cellcheck 自身的两种检查。`"01"`、`"1"`、`"01"` 按原文只有第 3 行重复，转为有符号 32 位整数后第 2 行也与第 1 行冲突。[JSON 测试](json_table_test.mbt)还核对了输入中的类型和转义处理。没有做跨文件漂移分析、竞品性能比较或独创性鉴定。
+
+[本地验证记录](VERIFICATION.md)覆盖 Windows x64 下的 Wasm 与 JS（Node.js）调试构建，各运行同一套 30 项测试。早期在[官方语言之旅](https://tour.moonbitlang.com/)运行单文件的结果由使用者手动反馈，未独立观察，不计入项目测试总数。没有验证浏览器集成、原生或发布构建、大表性能及真实业务数据。
