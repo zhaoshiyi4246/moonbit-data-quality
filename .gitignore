@@ -1,0 +1,33 @@
+/_build/
+/target/
+/.mooncakes/
+/.tools/
+
+# Local reports, logs and editor state
+/logs/
+/coverage/
+*.log
+*.trace
+*.tmp
+*.local
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Keep credentials, personal files and non-synthetic inputs out of Git
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.kdbx
+.netrc
+id_rsa*
+id_ed25519*
+credentials*
+secrets*
+private/
+personal/
+local-data/

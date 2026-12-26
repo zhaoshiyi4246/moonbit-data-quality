@@ -1,0 +1,118 @@
+# 验证记录
+
+## 本地项目结果
+
+Windows x64，项目根目录，工具链默认 `wasm` 调试后端。本轮使用已有的项目本地工具和标准库，`--frozen` 禁止同步依赖。以下是加入 `cmd/quickstart` 后实际运行的命令和结果，均退出 0。
+
+| 命令 | 结果 |
+| --- | --- |
+| `moon version` | `moon 0.1.20261218 (6ec65ea 2026-12-18)` |
+| `moonc -v` | `v1.0.0-rc3+59b6157b9 (2026-12-22)` |
+| `moon check --frozen --deny-warn` | 严格检查通过。生成[库接口](pkg.generated.mbti)、[快速开始包接口](cmd/quickstart/pkg.generated.mbti)和[订单包接口](cmd/demo/pkg.generated.mbti) |
+| `moon test --frozen cmd/quickstart` | 单独执行快速开始测试，1 项通过 |
+| `moon test --frozen` | `Total tests: 14, passed: 14, failed: 0.` |
+| `moon test --frozen --verbose` | [12 个库黑盒测试](cellcheck_test.mbt)、[1 个订单白盒测试](cmd/demo/demo_wbtest.mbt)和 [1 个快速开始白盒测试](cmd/quickstart/quickstart_wbtest.mbt)均显示 `ok` |
+| `moon build --frozen` | 构建成功，复用已有产物。可见 `_build/wasm/debug/build/cmd/quickstart/quickstart.wasm` 和 `_build/wasm/debug/build/cmd/demo/demo.wasm` |
+| `moon run --frozen cmd/quickstart` | 输出以下 2 行，顺序与声明顺序相同，列号与输入表头相同 |
+| `moon run --frozen cmd/demo` | 输出以下订单诊断的 8 行，另用 PowerShell 与 `expected_lines()` 逐行比对，全部相同 |
+| `pwsh -NoProfile -File .\scripts\check-local.ps1 -Quickstart` | 仅运行最小示例，标准输出为同样 2 行 |
+| `pwsh -NoProfile -File .\scripts\check-local.ps1` | [完整复验](scripts/check-local.ps1)通过。脚本将最小示例源码和实际标准输出与 README 两个代码块比对，显示 `Quickstart source and stdout match README.md.` |
+
+### 最小示例的实际标准输出
+
+输入与规则见 [cmd/quickstart/main.mbt](cmd/quickstart/main.mbt)。第一行没有问题，第二行产生两条诊断。
+
+```text
+row 2 | qty (#2) | integer | expected [+-]?[0-9]+
+row 2 | state (#1) | enum | expected one of [new, paid]
+```
+
+### 订单示例的实际标准输出
+
+```text
+table | region | missing_column | header not found
+row 2 | qty (#3) | integer | expected [+-]?[0-9]+ | '2.5'
+row 2 | state (#2) | enum | expected one of [new, paid] | 'NEW'
+row 3 | id (#1) | unique | first seen at row 1 | '01'
+row 3 | qty (#3) | range | expected 1 <= value <= 10 | '11'
+row 4 | id (#1) | required | empty string | ''
+row 4 | qty (#3) | overflow | outside signed 32-bit range | '2147483648'
+row 5 | qty (#3) | missing_cell | row ends before this column
+```
+
+### 与上一轮的差别
+
+加入最小示例前，项目曾通过 `moon check --frozen`、`moon check --frozen --deny-warn` 和 `moon build --frozen --deny-warn`，当时项目测试为 13/13。新增的第 14 项调用快速开始程序实际使用的函数，断言全部两行输出。单独运行这项测试不重复计数。浏览器单文件继续覆盖原有 13 项，当前完整项目结果以上表为准。
+
+## 工具来源与校验
+
+依据 [MoonBit 下载页](https://www.moonbitlang.com/download/) 的 Windows x86-64 条目，以 `Invoke-WebRequest` 保存文件到 `.tools/`。先用 `Get-FileHash -Algorithm SHA256` 核对压缩包，匹配后解压。只提取所需的 `moon.exe`、`moonc.exe`、`moonrun.exe` 和 `mooninfo.exe`，各自在首次运行前与[官方逐文件清单](https://cli.moonbitlang.com/binaries/latest/moonbit-windows-x86_64.sha256)核对成功。以下摘要标识这次取得的文件，`latest` 链接将来可能变化。
+
+| 本地归档与来源 | 对照依据 |
+| --- | --- |
+| [moonbit-windows-x86_64.zip](https://cli.moonbitlang.com/binaries/latest/moonbit-windows-x86_64.zip) | [官方 ZIP 校验文件](https://cli.moonbitlang.com/binaries/latest/moonbit-windows-x86_64.zip.sha256)，本地同名保存 |
+| [core-0.1.20261223+59b6157b9.zip](https://download.mooncakes.io/user/moonbitlang/core/0.1.20261223%2B59b6157b9.zip) | [Mooncakes 官方版本清单](https://mooncakes.io/api/v0/manifest/moonbitlang/core@0.1.20261223+59b6157b9) 的 `metadata.checksum`，保存元数据至 `.tools/core.metadata.json` |
+
+```text
+185E2D51D0E8F64FBD08B78927F5F3EF10C88B7207ADCB3771ECD3222EDAE1B2  moonbit-windows-x86_64.zip
+B071701B61C1BA604A2494309FDFFD381AD6BF24D85A42F72887CC82E254C768  core-0.1.20261223+59b6157b9.zip
+```
+
+Windows 压缩包未内置标准库。只读查看[官方安装脚本](https://cli.moonbitlang.com/install/powershell.ps1)确认标准库单独分发，未执行脚本。CLI 的 `core-latest.zip.sha256` 请求返回 HTTP 403，`core-latest.zip` 也无法与 Mooncakes **另一份归档**的摘要匹配。该副本没有解压或使用，已删除。这不能证明 CLI 归档损坏。实际使用的是上表中与编译器版本后缀一致、通过对应清单校验的官方标准库，解压到 `.tools/moon/lib/core`。
+
+仅为运行命令的进程指定 `MOON_HOME` 和 `MOON_TOOLCHAIN_ROOT` 为 `.tools/moon` 的绝对路径，临时将其 `bin` 加在 PATH 前，临时目录放在 `.tools/tmp`。没有更改执行策略、永久 PATH 或系统配置。工具、归档和构建缓存由 [.gitignore](.gitignore) 排除。
+
+### 故障和修正经过
+
+1. 初始系统 PATH 中找不到 MoonBit，原先尝试的 `moon version`、`moon check`、`moon test` 和 `moon run cmd/demo` 均由 PowerShell 返回 1。后来获准使用项目本地工具链，才完成上面的项目验证。
+2. 仅有二进制文件时，`moon check --frozen` 因缺少 `moonbitlang/core` 返回 −1。准备好官方标准库后运行 `moon -C .tools/moon/lib/core bundle --frozen --warn-list -a --target wasm-gc`，成功执行 155 个任务。这是额外的标准库准备步骤，项目本身实际使用默认 `wasm` 后端。
+3. 下一次检查发现缺少自动生成接口所需的 `mooninfo.exe`，退出 101。从已核验的 Windows 归档补取并校验该文件后，项目检查得到 42 条警告、0 个错误。
+4. 40 条警告来自黑盒测试的隐式包引用，改为 `@cellcheck.validate` 和 `@cellcheck.column`。另两条来自有歧义的空花括号，三个空映射统一采用 `Map([])`。同步调整单文件生成器，使测试和示例能去除包限定符。保留原有测试数据和预期值，严格检查、测试与构建均已复验。
+
+## 用户在浏览器中执行的两次验证（修正前）
+
+用户反馈在 [MoonBit 官方语言之旅](https://tour.moonbitlang.com/) 中分别粘贴并运行以下文件。结果按用户原话记录，助手没有代为上传、执行或独立观察浏览器输出。
+
+| 文件 | 用户实际观察 | 能支持的结论 |
+| --- | --- | --- |
+| [smoke/tour.mbt.txt](smoke/tour.mbt.txt) | 输出预期的 8 条诊断，末行 `SMOKE MATCH` | 单文件中的合成订单示例与内置预期相符 |
+| [smoke/boundaries.mbt.txt](smoke/boundaries.mbt.txt) | 逐项显示 `PASS`，末行 `TOTAL 13/13 passed` | 浏览器中的 12 个库用例和 1 个示例用例均符合改编后的断言 |
+
+第 13 项复用了烟测的订单样本。两次结果有重叠，均不计入上面的项目测试数。以下为用户反馈时本地副本的 SHA-256。浏览器粘贴内容未独立取证。
+
+```text
+41E17510FB3856E5FE2A7D2BF30028A1914B747633823C2BE931BCD115206ECD  smoke/tour.mbt.txt
+9663FE1E895CE411D03B1AA89E77B58A36BD8EE2594BA7BBA62E012D95D6067B  smoke/boundaries.mbt.txt
+```
+
+### 当前单文件的本地复验
+
+此前在项目根目录运行 `pwsh -NoProfile -File .\scripts\tour.ps1 -Write` 及 `pwsh -NoProfile -File .\scripts\tour.ps1` 均退出 0。核对发现各文件相对于原浏览器版本仅三处空映射写法发生变化。本轮仅运行无写入参数的 `pwsh -NoProfile -File .\scripts\tour.ps1`，退出 0，确认 13 项、68 处断言仍同步。该脚本不包含新快速开始包。当前版本的 SHA-256 如下。
+
+```text
+6B8F03AE6E8C6111B801CF02CC19A72A3A6CE276C573D0AD854A9D65F5FCC3B6  smoke/tour.mbt.txt
+0A152D467ADDE833CDE7F848AD2A3C3CA5C809AD3238F0815F9C9D438050AAF4  smoke/boundaries.mbt.txt
+```
+
+将两份当前文件原样复制为临时 `.mbt`，本地执行 `moon run --frozen .tools/tmp/tour.mbt` 和 `moon run --frozen .tools/tmp/boundaries.mbt`。两者均退出 0，分别得到 `SMOKE MATCH` 和 `TOTAL 13/13 passed`，临时源文件已移除。CLI 对独立 `.mbt` 文件提示已弃用，建议使用 `.mbtx`。该提示只出现在额外的单文件验证中。更新后的单文件未重新在浏览器中运行。
+
+### 逐项测试如何生成
+
+[scripts/tour.ps1](scripts/tour.ps1) 将 [API](api.mbt)、[整数解析](decimal.mbt)、[校验实现](validate.mbt) 按顺序拼入两个独立文件。它移除[示例](cmd/demo/main.mbt)和黑盒测试中的 `@cellcheck.` 包限定符，取用相同的示例函数与预期数组，为两份文件各写一个 `fn main`。文件扩展名为 `.mbt.txt`，避免被项目当作额外源码编译。复验时一次只粘贴一份完整文件，无需同时粘贴库或另一份测试。
+
+| 编号 | 来源与覆盖 |
+| --- | --- |
+| 01–04 | [库测试](cellcheck_test.mbt)中的空输入、缺列与重名、短行与空串、空白及可选值 |
+| 05–08 | 闭区间和正负号、非法整数、32 位边界与溢出、大小写和非 ASCII 枚举 |
+| 09–12 | 重复来源、跨列和跨调用隔离、无效值参与去重、模式错误、忽略多余列和保持输入不变 |
+| 13 | [示例测试](cmd/demo/demo_wbtest.mbt)中的整组诊断及顺序 |
+
+**转换限制**
+
+- 生成器按照本项目的行格式找具名 `test` 块，把每个块改成普通函数。仅适用当前单行 `assert_eq(实际值, 预期值)` 写法，保留两个表达式、测试数据、循环和顺序。它没有解析 MoonBit 语法。引入多行断言、其他断言、辅助声明、特殊测试或更改排版时需先检查生成逻辑。
+- 每个比较通过泛型 `tour_equal` 使用 `==`。当前共 **68 处断言代码**，循环会重复求值。13 是用例数，68 是源代码位置数，均不可当作覆盖率。每项在第一个不相等处返回原测试行号，打印 `FAIL` 和来源后继续下一项。它缺少标准测试器的失败值差异、异常隔离和测试发现，运行时中止可能阻断余下项目。
+- 两份单文件在同一作用域执行，无法验证包导入、可见性、项目清单、白盒和黑盒测试装配或其他后端。浏览器的 JavaScript 结果仅适用于该环境和输入。
+
+## 范围
+
+仅验证本机默认 Wasm 调试构建，未测试原生、JavaScript 项目构建或发布构建。没有下载第三方依赖、创建远端仓库、提交、公开推送或报名。
