@@ -67,13 +67,16 @@ fn bind_schema(
 }
 
 ///|
+/// Return the parsed integer when available so the key audit can reuse it.
+/// Parsing success is independent of range and uniqueness diagnostics.
 fn check_cell(
   field : BoundColumn,
   row : Int,
   actual : String?,
   issues : Array[Diagnostic],
-) -> Unit {
+) -> Int? {
   let spec = field.spec
+  let mut parsed : Int? = None
   fn report(rule : String, reason : String, first_row : Int?) -> Unit {
     issues.push({
       row: Some(row), column: spec.name, column_index: Some(field.offset + 1),
@@ -98,12 +101,14 @@ fn check_cell(
           match decimal(raw) {
             Malformed => report("integer", "expected [+-]?[0-9]+", None)
             Overflow => report("overflow", "outside signed 32-bit range", None)
-            Parsed(n) =>
+            Parsed(n) => {
+              parsed = Some(n)
               if spec.kind is IntRange(lo, hi) {
                 if n < lo || n > hi {
                   report("range", "expected \{lo} <= value <= \{hi}", None)
                 }
               }
+            }
           }
       }
       // Uniqueness is independent of validity and uses the original spelling.
@@ -115,4 +120,5 @@ fn check_cell(
       }
     }
   }
+  parsed
 }

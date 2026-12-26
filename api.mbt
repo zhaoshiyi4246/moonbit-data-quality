@@ -66,7 +66,7 @@ pub fn validate(
   let fields = bind_schema(headers, schema, issues)
   for i, row in rows {
     for field in fields {
-      check_cell(field, i + 1, row.get(field.offset), issues)
+      ignore(check_cell(field, i + 1, row.get(field.offset), issues))
     }
   }
   issues

@@ -1,16 +1,18 @@
 # Cellcheck · 表格单元格校验
 
-Cellcheck 是一个 MoonBit 本地原型，按列名校验已解析的字符串表格。给定表头、数据行和列规则，返回包含位置、原值、规则和原因的诊断。例如订单号 `01` 和 `1` 都能读作整数，按原文检查唯一性时它们仍是两个不同的编号。
+Cellcheck 是一个 MoonBit 本地原型，按列名校验已解析的字符串表格，返回位置、原值、规则和原因。对准备转成整数的标识符列，还可以[预览转换带来的冲突](integer_key.mbt)。例如 `01` 和 `1` 按原文互异，转成整数后都等于 1。
 
 ## 离线快速开始
 
-在项目根目录运行以下命令。当前 Windows x64 工作区已经有 PowerShell 7 和 `.tools/moon` 内的 MoonBit 工具及标准库。脚本只在当前进程内配置工具路径，退出时恢复环境。
+若已有 MoonBit 工具链及标准库，在项目根目录运行 `moon run --frozen cmd/quickstart`。示例以合成数据为输入，无需联网、外部文件或第三方包。
+
+本地 Windows x64 工作区还可使用下面的 PowerShell 7 命令。它需要预先准备在 `.tools/moon` 的工具链、标准库和 `.tools/` 下的官方校验清单。脚本只在当前进程内配置工具路径，退出时恢复环境。
 
 ```powershell
 pwsh -NoProfile -File .\scripts\check-local.ps1 -Quickstart
 ```
 
-如果 `moon` 已在 PATH 中且标准库可用，直接执行 `moon run --frozen cmd/quickstart` 即可。两种方式都使用本地合成数据，无需联网、输入文件或第三方包。`.tools/` 受 [忽略规则](.gitignore) 排除，仅复制项目源码时需要另备完整工具链。
+`.tools/` 受[忽略规则](.gitignore)排除。源码副本不含工具链，请在已有环境中直接使用 `moon` 命令。
 
 ### 输入与规则
 
@@ -46,30 +48,59 @@ row 2 | state (#1) | enum | expected one of [new, paid]
 
 第 2 列 `qty` 的规则先声明，所以先输出。整数解析失败会跳过范围检查。把第二行改成 `["paid", "10"]` 后，预期没有诊断。示例只打印结果，发现数据问题也正常退出。集成时应检查返回数组，不能用示例的退出码判断数据是否合格。
 
-## 复现测试和两个示例
+## 整数键转换预览
 
-在这份 Windows 工作区，省略 `-Quickstart` 即可完整复验。[脚本](scripts/check-local.ps1)核对工具摘要，执行严格检查、测试和构建，再运行两个示例。它还会将快速开始的源码和实际标准输出与上面的两个代码块比对。编辑示例后，请同步更新相应的[回归测试](cmd/quickstart/quickstart_wbtest.mbt)和文档。
+运行 `moon run --frozen cmd/key_audit`，或在有本地工具目录的工作区运行 `pwsh -NoProfile -File .\scripts\check-local.ps1 -KeyAudit`。[示例](cmd/key_audit/main.mbt)传入一列 `id`，依次是 `"01"`、`"1"`、`"01"`、`""`、`"02"`、`"+1"`、`"+1"`、`"?"`、`"2147483648"`。
+
+```text
+row 2 | '1' -> 1 | new | first integer at row 1 '01'
+row 3 | '01' -> 1 | existing (same text as row 1) | first integer at row 1 '01'
+row 6 | '+1' -> 1 | new | first integer at row 1 '01'
+row 7 | '+1' -> 1 | existing (same text as row 6) | first integer at row 1 '01'
+row 4 | id (#1) | required | empty string
+row 8 | id (#1) | integer | expected [+-]?[0-9]+
+row 9 | id (#1) | overflow | outside signed 32-bit range
+```
+
+第 6 行的 `+1` 第一次出现，转换后会与第 1 行的 `01` 合并。第 7 行的 `+1` 在第 6 行已经出现，只计为原有重复。两种原文各自的首行和整数键的首行可以不同。示例先打印冲突，再打印无法参与转换的单元格。
+
+调用 `@cellcheck.audit_integer_key(headers, rows, "id")` 可得到只读的 `IntegerKeyAudit`。这一操作不修改输入，也不替调用者决定是否合并记录。
+
+| 返回字段 | 判定与边界 |
+| --- | --- |
+| `column`、`column_index` | 只检查一个按列名精确绑定的必填键。列号从 1 开始。无法绑定时列号为 `None`，只记录一次表级诊断 |
+| `issues` | 短行、空串、非法整数和溢出分别报告。它们没有合法整数键，不进入任何冲突组。即使两次输入同一个非法值也只分别报告转换错误。查看所有非空原文重复请用原有 `validate` 的 `unique=true` |
+| `conflicts` | 按行序返回每个有效整数键首行之后的记录。每行最多一条，不枚举所有行对。冲突保留当前 `row`、`raw`、转换值 `value` 及该整数最早的 `first_row` 和 `first_raw` |
+| `first_exact_row`、`is_new()` | 若有更早的相同原文，给出其首行，归为原有重复。否则 `is_new()` 为真，表示转换使一种新写法第一次加入已有整数键 |
+
+只模拟 ASCII 有符号十进制到 32 位整数的转换，`-0`、`+0` 和 `0` 得到同一整数。需要同时查看 `issues` 和 `conflicts`。遇到冲突不代表业务上应当合并，更不能只数不同整数就推断丢失了多少条业务记录。
+
+## 复现测试和三个示例
+
+在有本地工具目录的 Windows 工作区，[脚本](scripts/check-local.ps1)核对工具摘要，执行严格检查、测试、构建和三个示例。脚本核对快速开始源码及两个示例的实际输出与上面的代码块是否一致。JS 运行另需 PATH 中已有 Node.js。
 
 ```powershell
 pwsh -NoProfile -File .\scripts\check-local.ps1
+pwsh -NoProfile -File .\scripts\check-local.ps1 -Target js
 ```
 
-在已配置 MoonBit 的环境中，以下命令可单独检查、测试、构建并运行两个包。只复验最小示例的回归测试可运行 `moon test --frozen cmd/quickstart`。
+在已配置 MoonBit 的环境中，以下命令直接使用 Wasm 后端。验证 JS 时，将各行的 `--target wasm` 换为 `--target js`。
 
 ```sh
 moon version
-moon check --frozen --deny-warn
-moon test --frozen
-moon build --frozen
-moon run --frozen cmd/quickstart
-moon run --frozen cmd/demo
+moon check --frozen --target wasm --deny-warn --no-mbti
+moon test --frozen --target wasm
+moon build --frozen --target wasm
+moon run --frozen --target wasm cmd/quickstart
+moon run --frozen --target wasm cmd/key_audit
+moon run --frozen --target wasm cmd/demo
 ```
 
-[订单示例](cmd/demo/main.mbt)使用 5 行合成数据，另覆盖缺列、短行、必填、溢出、范围和重复来源。[订单测试](cmd/demo/demo_wbtest.mbt)固定了全部 8 行输出。项目测试包括 [12 个库用例](cellcheck_test.mbt)和每个示例各 1 个用例。工具版本、后端、运行结果与早期单文件验证的区别见[验证记录](VERIFICATION.md)。
+[订单示例](cmd/demo/main.mbt)使用 5 行合成数据，另覆盖缺列、短行、必填、溢出、范围和重复来源。测试包括[基础校验](cellcheck_test.mbt)、[整数键审查](integer_key_test.mbt)以及[快速开始](cmd/quickstart/quickstart_wbtest.mbt)、[转换示例](cmd/key_audit/key_audit_wbtest.mbt)和[订单示例](cmd/demo/demo_wbtest.mbt)的输出回归。工具版本、后端、运行结果与单文件验证的区别见[验证记录](VERIFICATION.md)。
 
 ## 公开接口
 
-[api.mbt](api.mbt) 定义两个入口和只读结果，编译器生成的[公开接口清单](pkg.generated.mbti)便于审阅。这里的“原文”指解析器交付的单元格字符串，无法还原文件中的引号、转义或物理行号。
+[api.mbt](api.mbt) 定义基础校验，[integer_key.mbt](integer_key.mbt) 定义键转换预览，编译器生成的[公开接口清单](pkg.generated.mbti)便于审阅。这里的“原文”指解析器交付的单元格字符串，无法还原文件中的引号、转义或物理行号。
 
 - `column(name, kind, required=false, unique=false) -> Column` 为一个列名指定一种 `Kind`，另可要求非空和唯一。
 - `validate(headers, rows, schema) -> Array[Diagnostic]` 接收 `Array[String]`、`Array[Array[String]]` 和 `Array[Column]`。空结果表示所声明的检查没有发现问题。调用不修改输入。
@@ -104,10 +135,10 @@ moon run --frozen cmd/demo
 - **输入** 仅支持已解析的字符串数组。没有 CSV 读写、通用文件命令行入口或数据库 NULL 类型。示例中的行号不能直接当作源文件行号。
 - **规则** 仅检查已声明的列，不能用来保证整张表列数一致。没有类型推断、浮点或日期校验、跨列关系、自动修复和缺失值填补。
 - **规模** 所有输入行、诊断和去重键驻留内存，未实现流式处理或错误条数上限。[整数解析](decimal.mbt)逐字符扫描，枚举逐项查找。没有大表性能基准。
-- **验证范围** 已在 Windows x64 的默认 Wasm 调试后端验证。未验证其他系统、原生后端、JavaScript 项目构建或发布构建。
+- **验证范围** 目标环境为 Windows x64 上的 Wasm 和 Node.js 下的 JS 调试构建。没有浏览器界面、原生后端或发布构建验证。
 
 ## 参赛前的判断
 
-通用列检查、范围、唯一性和缺值定位与已有库重叠明显。可评审的重点是如何把原字符串的整数语法、溢出、枚举和重复来源合并成一致的诊断。详见[生态核查与许可说明](SOURCES.md)。保留独立库还是收窄为现有工具的补充，仍需判断。
+列检查、唯一性、标准化和数据变化分析与已有项目存在重叠。当前验证仅能说明这一实现能识别指定转换前后的冲突来源。详见[生态核查与许可说明](SOURCES.md)。真实需求、同类能力差异和是否值得独立维护仍需核实。
 
-当前模块名 `local/cellcheck` 是本地占位。尚未选定开源许可、建立公开仓库或形成可追溯提交。若决定继续参赛，应先核对当期要求、确认名称与许可，再决定如何公开并保留真实提交历史。这里没有报名、初审结论或奖励承诺。
+当前模块名 `local/cellcheck` 是本地占位。仅有本地 Git 历史，尚未选定开源许可或建立公开仓库。参赛资格及发布决定待另行确认。

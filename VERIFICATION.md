@@ -2,21 +2,52 @@
 
 ## 本地项目结果
 
-Windows x64，项目根目录，工具链默认 `wasm` 调试后端。本轮使用已有的项目本地工具和标准库，`--frozen` 禁止同步依赖。以下是加入 `cmd/quickstart` 后实际运行的命令和结果，均退出 0。
+Windows x64，已有本地工具链，调试构建。Wasm 和 JS（Node.js）分别运行同一套 21 项测试，各 21 项通过，0 项失败。示例输出分别与对应测试中的预期字符串逐行比对。复验使用 `--frozen` 禁止依赖同步，没有下载或安装软件。
 
-| 命令 | 结果 |
+| 工具 | 实际版本 |
 | --- | --- |
 | `moon version` | `moon 0.1.20261218 (6ec65ea 2026-12-18)` |
 | `moonc -v` | `v1.0.0-rc3+59b6157b9 (2026-12-22)` |
-| `moon check --frozen --deny-warn` | 严格检查通过。生成[库接口](pkg.generated.mbti)、[快速开始包接口](cmd/quickstart/pkg.generated.mbti)和[订单包接口](cmd/demo/pkg.generated.mbti) |
-| `moon test --frozen cmd/quickstart` | 单独执行快速开始测试，1 项通过 |
-| `moon test --frozen` | `Total tests: 14, passed: 14, failed: 0.` |
-| `moon test --frozen --verbose` | [12 个库黑盒测试](cellcheck_test.mbt)、[1 个订单白盒测试](cmd/demo/demo_wbtest.mbt)和 [1 个快速开始白盒测试](cmd/quickstart/quickstart_wbtest.mbt)均显示 `ok` |
-| `moon build --frozen` | 构建成功，复用已有产物。可见 `_build/wasm/debug/build/cmd/quickstart/quickstart.wasm` 和 `_build/wasm/debug/build/cmd/demo/demo.wasm` |
-| `moon run --frozen cmd/quickstart` | 输出以下 2 行，顺序与声明顺序相同，列号与输入表头相同 |
-| `moon run --frozen cmd/demo` | 输出以下订单诊断的 8 行，另用 PowerShell 与 `expected_lines()` 逐行比对，全部相同 |
-| `pwsh -NoProfile -File .\scripts\check-local.ps1 -Quickstart` | 仅运行最小示例，标准输出为同样 2 行 |
-| `pwsh -NoProfile -File .\scripts\check-local.ps1` | [完整复验](scripts/check-local.ps1)通过。脚本将最小示例源码和实际标准输出与 README 两个代码块比对，显示 `Quickstart source and stdout match README.md.` |
+| `node --version` | `v24.24.0` |
+| 官方标准库 | `moonbitlang/core 0.1.20261223+59b6157b9` |
+
+在已准备好 `.tools/` 的项目根目录，以下两次完整运行均退出 0。脚本会校验本地工具摘要，并在退出时恢复进程环境。
+
+```powershell
+pwsh -NoProfile -File .\scripts\check-local.ps1 -Target wasm
+pwsh -NoProfile -File .\scripts\check-local.ps1 -Target js
+```
+
+如使用已在 PATH 中的完整工具链，可直接按下面两列复现。两列的命令本轮均退出 0。常规检查、测试、构建与三个示例由[脚本](scripts/check-local.ps1)运行，另行执行详细测试和示例输出比对。
+
+| Wasm 命令 | JS 命令 | 两个后端各自的结果 |
+| --- | --- | --- |
+| `moon check --frozen --target wasm --deny-warn --no-mbti` | `moon check --frozen --target js --deny-warn --no-mbti` | 严格检查通过 |
+| `moon test --frozen --target wasm` | `moon test --frozen --target js` | `Total tests: 21, passed: 21, failed: 0.` |
+| `moon test --frozen --target wasm --verbose` | `moon test --frozen --target js --verbose` | 18 个库黑盒测试、3 个示例白盒测试逐项显示 `ok` |
+| `moon build --frozen --target wasm` | `moon build --frozen --target js` | 三个示例均生成对应后端产物 |
+| `moon run --frozen --target wasm cmd/quickstart` | `moon run --frozen --target js cmd/quickstart` | [2 行](cmd/quickstart/quickstart_wbtest.mbt)全部匹配 |
+| `moon run --frozen --target wasm cmd/key_audit` | `moon run --frozen --target js cmd/key_audit` | [7 行](cmd/key_audit/key_audit_wbtest.mbt)全部匹配 |
+| `moon run --frozen --target wasm cmd/demo` | `moon run --frozen --target js cmd/demo` | [8 行](cmd/demo/demo_wbtest.mbt)全部匹配 |
+
+单独检查时，`moon check --frozen --deny-warn` 生成了最新的[公开接口清单](pkg.generated.mbti)。选择单个测试文件时，最初只指定 `--file` 缺少包名，CLI 返回 2，未运行用例。改用 `moon test --frozen --package local/cellcheck --file integer_key_test.mbt --verbose` 后，6 个新增库测试均通过。单项复跑不重复计数。
+
+### 整数转换的对照与实际输出
+
+- [基础测试](cellcheck_test.mbt) 12 项。原有 `unique=true` 按原文比较，`01` 与 `1` 互异。
+- [新增库测试](integer_key_test.mbt) 6 项。首个用例把原订单的同一组编号分别交给原文校验和整数键预览。原文检查只在第 3 行发现重复，第 4 行为空。转换预览保留上述信息并指出第 2 行将与第 1 行合并。另测两种首行不同、符号与前导零、32 位边界、空串、短行、类型错误、溢出、列绑定和调用隔离。
+- 其中一个测试穷举 8 个手工标注字符串的 512 个有序三元组。对照逻辑直接在更早的行中找首个相同整数和首个相同原文，不使用被测的整数解析或映射来生成预期值。这是一个有限集合下的测试，不是 512 个独立项目测试，也不是任意输入的正确性证明。
+- 三个示例各 1 项输出回归。[整数键示例](cmd/key_audit/main.mbt)的 9 行数据中有 2 行新增冲突、2 行已有重复、3 行被拒绝，其余 2 行各自首次出现。示例先输出冲突再输出拒绝原因，两个数组分别按行排序。
+
+```text
+row 2 | '1' -> 1 | new | first integer at row 1 '01'
+row 3 | '01' -> 1 | existing (same text as row 1) | first integer at row 1 '01'
+row 6 | '+1' -> 1 | new | first integer at row 1 '01'
+row 7 | '+1' -> 1 | existing (same text as row 6) | first integer at row 1 '01'
+row 4 | id (#1) | required | empty string
+row 8 | id (#1) | integer | expected [+-]?[0-9]+
+row 9 | id (#1) | overflow | outside signed 32-bit range
+```
 
 ### 最小示例的实际标准输出
 
@@ -42,7 +73,7 @@ row 5 | qty (#3) | missing_cell | row ends before this column
 
 ### 与上一轮的差别
 
-加入最小示例前，项目曾通过 `moon check --frozen`、`moon check --frozen --deny-warn` 和 `moon build --frozen --deny-warn`，当时项目测试为 13/13。新增的第 14 项调用快速开始程序实际使用的函数，断言全部两行输出。单独运行这项测试不重复计数。浏览器单文件继续覆盖原有 13 项，当前完整项目结果以上表为准。
+历史上先有 12 个库测试和 1 个订单测试，加入快速开始后为 14 项。整数键预览新增 6 个库测试和 1 个示例回归，当前共 21 项。浏览器单文件只覆盖最早的 13 项。
 
 ## 工具来源与校验
 
@@ -87,11 +118,11 @@ Windows 压缩包未内置标准库。只读查看[官方安装脚本](https://c
 
 ### 当前单文件的本地复验
 
-此前在项目根目录运行 `pwsh -NoProfile -File .\scripts\tour.ps1 -Write` 及 `pwsh -NoProfile -File .\scripts\tour.ps1` 均退出 0。核对发现各文件相对于原浏览器版本仅三处空映射写法发生变化。本轮仅运行无写入参数的 `pwsh -NoProfile -File .\scripts\tour.ps1`，退出 0，确认 13 项、68 处断言仍同步。该脚本不包含新快速开始包。当前版本的 SHA-256 如下。
+本轮因共享的单元格检查函数现在返回已解析整数，在根目录执行 `pwsh -NoProfile -File .\scripts\tour.ps1 -Write` 及 `pwsh -NoProfile -File .\scripts\tour.ps1`，均退出 0，13 项、68 处断言同步。生成器只针对基础校验与订单演示，不包含快速开始和整数键预览。以下为当前单文件摘要。
 
 ```text
-6B8F03AE6E8C6111B801CF02CC19A72A3A6CE276C573D0AD854A9D65F5FCC3B6  smoke/tour.mbt.txt
-0A152D467ADDE833CDE7F848AD2A3C3CA5C809AD3238F0815F9C9D438050AAF4  smoke/boundaries.mbt.txt
+DDF6A79E04402230369B818501BF1E3C394DD22B72A14266244B9029869B565E  smoke/tour.mbt.txt
+4895E1F8FF8A753B371869A918EE948EFAD557B8F69BC0AAAB3326A5CE5D67C8  smoke/boundaries.mbt.txt
 ```
 
 将两份当前文件原样复制为临时 `.mbt`，本地执行 `moon run --frozen .tools/tmp/tour.mbt` 和 `moon run --frozen .tools/tmp/boundaries.mbt`。两者均退出 0，分别得到 `SMOKE MATCH` 和 `TOTAL 13/13 passed`，临时源文件已移除。CLI 对独立 `.mbt` 文件提示已弃用，建议使用 `.mbtx`。该提示只出现在额外的单文件验证中。更新后的单文件未重新在浏览器中运行。
@@ -115,4 +146,4 @@ Windows 压缩包未内置标准库。只读查看[官方安装脚本](https://c
 
 ## 范围
 
-仅验证本机默认 Wasm 调试构建，未测试原生、JavaScript 项目构建或发布构建。没有下载第三方依赖、创建远端仓库、提交、公开推送或报名。
+本轮仅在一台 Windows x64 环境运行 Wasm 和 Node.js 下的 JS 调试构建。未验证原生、浏览器集成、发布构建、大表性能、真实业务数据或其他产品的等价能力。工具来源一节记录的是早前准备工具链的过程。本次只使用已有本地文件。

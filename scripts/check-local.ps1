@@ -1,5 +1,10 @@
 # Recheck this project's existing Windows toolchain. No installation or downloads.
-param([switch]$Quickstart)
+[CmdletBinding(DefaultParameterSetName='All')]
+param(
+    [Parameter(ParameterSetName='Quickstart')][switch]$Quickstart,
+    [Parameter(ParameterSetName='KeyAudit')][switch]$KeyAudit,
+    [ValidateSet('wasm','js')][string]$Target = 'wasm'
+)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $tools = Join-Path $project '.tools'
@@ -29,31 +34,38 @@ try {
     $env:NO_COLOR = '1'
     [void][IO.Directory]::CreateDirectory($env:TEMP)
 
-    if (!$Quickstart) {
-        & $moon version
-        if ($LASTEXITCODE) { throw 'moon version failed' }
-        & $moon check --frozen --deny-warn
-        if ($LASTEXITCODE) { throw 'moon check failed' }
-        & $moon test --frozen
-        if ($LASTEXITCODE) { throw 'moon test failed' }
-        & $moon build --frozen
-        if ($LASTEXITCODE) { throw 'moon build failed' }
+    if ($Target -eq 'js' -and !(Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+        throw 'The JS target needs an existing Node.js runtime on PATH.'
     }
+    if ($Quickstart -or $KeyAudit) {
+        $example = if ($Quickstart) { 'cmd/quickstart' } else { 'cmd/key_audit' }
+        & $moon run --frozen --target $Target $example
+        if ($LASTEXITCODE) { throw "moon run $example failed" }
+        return
+    }
+    & $moon version
+    if ($LASTEXITCODE) { throw 'moon version failed' }
+    & $moon check --frozen --target $Target --deny-warn --no-mbti
+    if ($LASTEXITCODE) { throw 'moon check failed' }
+    & $moon test --frozen --target $Target
+    if ($LASTEXITCODE) { throw 'moon test failed' }
+    & $moon build --frozen --target $Target
+    if ($LASTEXITCODE) { throw 'moon build failed' }
 
-    $lines = @(& $moon run --frozen cmd/quickstart)
-    if ($LASTEXITCODE) { throw 'moon run cmd/quickstart failed' }
-    $lines
-    if (!$Quickstart) {
-        # Check the executable's actual stdout as well as its MoonBit test.
-        $readme = (Get-Content -LiteralPath README.md -Raw -Encoding utf8).Replace("`r`n", "`n")
-        $source = (Get-Content -LiteralPath cmd/quickstart/main.mbt -Raw -Encoding utf8).Replace("`r`n", "`n").TrimEnd()
-        $sourceBlock = @('```moonbit', $source, '```') -join "`n"
-        $outputBlock = @('```text', ($lines -join "`n"), '```') -join "`n"
-        if (!$readme.Contains($sourceBlock)) { throw 'Quickstart source differs from README.md' }
-        if (!$readme.Contains($outputBlock)) { throw 'Quickstart output differs from README.md' }
-        Write-Output 'Quickstart source and stdout match README.md.'
-        & $moon run --frozen cmd/demo
-        if ($LASTEXITCODE) { throw 'moon run cmd/demo failed' }
+    # Compare the documented examples with real stdout, including order.
+    $readme = (Get-Content -LiteralPath README.md -Raw -Encoding utf8).Replace("`r`n", "`n")
+    $source = (Get-Content -LiteralPath cmd/quickstart/main.mbt -Raw -Encoding utf8).Replace("`r`n", "`n").TrimEnd()
+    $sourceBlock = @('```moonbit', $source, '```') -join "`n"
+    if (!$readme.Contains($sourceBlock)) { throw 'Quickstart source differs from README.md' }
+    foreach ($example in 'cmd/quickstart','cmd/key_audit','cmd/demo') {
+        $lines = @(& $moon run --frozen --target $Target $example)
+        if ($LASTEXITCODE) { throw "moon run $example failed" }
+        $lines
+        if ($example -ne 'cmd/demo') {
+            $outputBlock = @('```text', ($lines -join "`n"), '```') -join "`n"
+            if (!$readme.Contains($outputBlock)) { throw "$example output differs from README.md" }
+            Write-Output "$example stdout matches README.md."
+        }
     }
 } finally {
     Pop-Location

@@ -2,6 +2,8 @@
 package "local/cellcheck"
 
 // Values
+pub fn audit_integer_key(Array[String], Array[Array[String]], String) -> IntegerKeyAudit
+
 pub fn column(String, Kind, required? : Bool, unique? : Bool) -> Column
 
 pub fn validate(Array[String], Array[Array[String]], Array[Column]) -> Array[Diagnostic]
@@ -26,6 +28,23 @@ pub struct Diagnostic {
   first_row : Int32?
 }
 pub fn Diagnostic::describe(Self) -> String
+
+pub struct IntegerConflict {
+  row : Int32
+  raw : String
+  value : Int32
+  first_row : Int32
+  first_raw : String
+  first_exact_row : Int32?
+}
+pub fn IntegerConflict::is_new(Self) -> Bool
+
+pub struct IntegerKeyAudit {
+  column : String
+  column_index : Int32?
+  issues : Array[Diagnostic]
+  conflicts : Array[IntegerConflict]
+}
 
 pub(all) enum Kind {
   Text
